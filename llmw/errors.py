@@ -196,6 +196,13 @@ class AgentNotFound(LlmwError):
     user_message = "agent CLI 不在 PATH"
 
 
+class AgentLaunchFailed(LlmwError):
+    """agent 子进程启动失败（可执行权限 / 文件消失等环境问题，非用户输入）。"""
+
+    exit_code = 2
+    user_message = "agent CLI 启动失败"
+
+
 class ByobuNotFound(LlmwError):
     exit_code = 2
     user_message = "byobu-tmux 不在 PATH"

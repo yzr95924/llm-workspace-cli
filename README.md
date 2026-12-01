@@ -66,7 +66,7 @@ llmw wiki --name=llm-systems remove --purge --yes
 | `llmw wiki rename --old=OLD --new=NEW [--json] [--quiet] [--yes\|-y]` | 重命名 wiki（目录 / workspace 索引 / metadata / 骨架头部 topic 全同步；活跃窗口硬阻挡，骨架手改需 `--yes` 确认覆盖） |
 | `llmw wiki --name=NAME show [--json]` | 查看 wiki 详情 |
 | `llmw wiki --name=NAME config [get\|set\|unset] [KEY] [VALUE]` | 读写 `wiki_metadata.toml`；无参数进交互模式 |
-| `llmw wiki --name=NAME enter [--dry-run] [--window-suffix=SUFFIX]` | 启动 agent session（backend 见下；当前 tmux session 开窗，不在 tmux 内 → 兜底 attach） |
+| `llmw wiki --name=NAME enter [--dry-run] [--new-window] [--window-suffix=SUFFIX]` | 启动 agent session（backend 见下）：TTY 下原地接管当前窗口；非 TTY / `--new-window` 开成 tmux 窗口 |
 | `llmw wiki --name=NAME stop [--window-suffix=SUFFIX] [--yes\|-y]` | 终止该 wiki 的 agent 窗口 |
 | `llmw wiki --path=DIR import-pdf --source=PATH_OR_URL [--slug=SLUG]` | PDF 转纯文本 Markdown 导入 `raw/articles/`（图片只留占位符）；原 PDF 不入 wiki |
 
@@ -84,11 +84,17 @@ llmw wiki --name=llm-systems remove --purge --yes
 llmw config set enter_cli qodercli   # 切换；llmw config unset enter_cli 回退默认
 ```
 
-### 窗口模式（enter / status / stop）
+### 启动模式（enter）/ 窗口模式（status / stop）
 
-`wiki enter` 把 agent 开成**当前 tmux session 的一个窗口**。不在 tmux 内时：恰有一个可见 session 就直接开入其中，
-否则兜底 `llm_workspace` session + attach。窗口名 `<wiki>-<suffix>`（suffix 默认 `main`）；
-**同名活窗（backend 相符）复用跳转，不存在则新开**；要同 wiki 并行多窗口就传 `--window-suffix=SUFFIX`。enter 是 fire-and-forget（窗口建成即返回 0）。
+`wiki enter` 在 TTY 下**原地启动**：当前 tmux 窗口改名为 `<wiki>-<suffix>`（suffix 默认 `main`）并打
+`@llmw_*` 标，agent 作为子进程接管当前 pane；退出后撤标、恢复窗口名，退出码来自 agent。原地 session
+与窗口模式共用同一套标签，`status` / `stop` / 复用跳转完全一致；`stop` 对原地 session 走 `kill-window`
+（连 shell 一起关），想保留 shell 就在 agent 内退出。tmux 外的终端原地启动没有窗口可打标，`status` 不显示。
+
+非 TTY（agent 的 bash 工具、脚本）或加 `--new-window` 时开成**当前 tmux session 的一个窗口**。不在 tmux 内时：
+恰有一个可见 session 就直接开入其中，否则兜底 `llm_workspace` session + attach。窗口模式是 fire-and-forget
+（窗口建成即返回 0）。**同名带标活窗（backend 相符）复用跳转，不存在则启动**；要同 wiki 并行多个 session
+就传 `--window-suffix=SUFFIX`。
 
 ## 退出码
 
@@ -100,10 +106,11 @@ llmw config set enter_cli qodercli   # 切换；llmw config unset enter_cli 回�
 | 3 | 内部错误（未捕获异常） |
 
 `wiki lint` 例外：0 = 干净，1 = 有 findings，2 = 运行错误（wiki 不存在等）。
+`wiki enter` 原地启动时 llmw 等待 agent 退出并返回其退出码（其余情况见上表）。
 
 ## 注意事项
 
-- 需 byobu（tmux backend）且 **tmux ≥ 2.7**（软性下限，本机实测 3.4）。
+- 需 byobu（tmux backend）且 **tmux ≥ 2.7**（软性下限，本机实测 3.4）；tmux 外的终端里 `wiki enter` 原地启动不需要 byobu。
 - **NFS 不安全**——原子写走 `tmp + fsync + rename`，本地文件系统（ext4 / APFS）安全。
 
 ## 仓库结构

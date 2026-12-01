@@ -268,6 +268,7 @@ _llmw_wiki() {
                 enter)
                     _arguments \
                         '--dry-run[仅打印决策不启动 agent]' \
+                        '--new-window[开成 tmux 窗口（默认 TTY 下原地接管）]' \
                         '--window-suffix=[并行窗口后缀（拼接为 <wiki>-<suffix>）]:suffix:' \
                         "${COMMON_OPTS[@]}" && ret=0
                     ;;

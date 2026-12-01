@@ -208,7 +208,7 @@ _llmw() {
                         fi
                         ;;
                     enter)
-                        COMPREPLY=($(compgen -W "--dry-run --window-suffix= $COMMON" -- "$cur"))
+                        COMPREPLY=($(compgen -W "--dry-run --new-window --window-suffix= $COMMON" -- "$cur"))
                         ;;
                     stop)
                         COMPREPLY=($(compgen -W "--window-suffix= -y --yes $COMMON" -- "$cur"))

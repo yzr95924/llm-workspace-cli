@@ -25,6 +25,12 @@ BYOBU_SESSION = "llm_workspace"
 # pane_dead 字面量：消费端统一引此，不裸比较 "1"
 DEAD_FLAG = "1"
 
+# tmux 布尔 option 取值（automatic-rename 等）：同上，不裸比较
+OPTION_ON = "1"
+
+# 窗口标签名：设置与撤除共用同一份，新增 tag 忘撤 = 标签残留
+_WINDOW_TAGS = ("@llmw_wiki", "@llmw_started", "@llmw_backend", "@llmw_wiki_root")
+
 # 最近一次失败命令的 stderr（单线程 CLI）——供异常消息带真实报错
 _LAST_STDERR = ""
 
@@ -68,6 +74,20 @@ class SpawnSpec(NamedTuple):
     env: Dict[str, str]
     backend: str
     ensure: bool = False
+
+
+class WindowNameState(NamedTuple):
+    """接管前的窗口名现场（release_window 据此还原）。"""
+
+    name: str
+    auto_rename: str
+
+
+class CurrentWindow(NamedTuple):
+    """当前 pane 所属窗口（原地接管定位用）。"""
+
+    session: str
+    window_id: str
 
 
 def byobu_available() -> bool:
@@ -205,20 +225,85 @@ def select_window(window_id: str) -> bool:
     return _run(["select-window", "-t", window_id]).returncode == 0
 
 
+def current_window() -> Optional[CurrentWindow]:
+    """当前 pane 所属的 session + 窗口 id；不在 tmux 内 / 查询失败 → None。
+
+    必须用 TMUX_PANE 定位：无 target 的 display-message 解析 session 的当前窗口，
+    窗口模式的 new-window 会把它抢走，导致接管到别的窗口。
+    """
+    pane = os.environ.get("TMUX_PANE")
+    if not pane or not os.environ.get("TMUX"):
+        return None
+    p = _run(["display-message", "-p", "-t", pane, "#{session_name}\t#{window_id}"])
+    if p.returncode != 0:
+        return None
+    parts = p.stdout.rstrip("\n").split("\t")
+    if len(parts) < 2:
+        return None
+    return CurrentWindow(parts[0], parts[1])
+
+
+def rename_window(window_id: str, new_name: str) -> bool:
+    return _run(["rename-window", "-t", window_id, new_name]).returncode == 0
+
+
 def tag_window(window_id: str, wiki: str, backend: str, wiki_root: str) -> None:
-    """新开窗口打标；@llmw_started = 起算时刻（复用不刷新）。"""
-    p1 = _run(["set-option", "-w", "-t", window_id, "@llmw_wiki", wiki])
-    p2 = _run(
-        ["set-option", "-w", "-t", window_id, "@llmw_started", str(int(time.time()))]
+    """新开 / 接管窗口打标；@llmw_started = 起算时刻（复用不刷新）。"""
+    values = (wiki, str(int(time.time())), backend, wiki_root)
+    for opt, val in zip(_WINDOW_TAGS, values):
+        if _run(["set-option", "-w", "-t", window_id, opt, val]).returncode != 0:
+            raise ByobuCommandFailed(
+                f"窗口打标失败 (window={window_id}, wiki={wiki})",
+                hint="打标失败 = 窗口对 status 不可见；可手动 kill-window 清理后重试"
+                + (f"（tmux: {_LAST_STDERR}）" if _LAST_STDERR else ""),
+            )
+
+
+def adopt_window(
+    window_id: str, window_name: str, wiki: str, backend: str, wiki_root: str
+) -> Optional[WindowNameState]:
+    """原地接管当前窗口：读窗口名现场 → rename + 打标；返回现场供 release_window 还原。
+
+    读不到现场 → None（仍接管；退出时只撤标不改名）。
+    """
+    p = _run(
+        [
+            "display-message",
+            "-p",
+            "-t",
+            window_id,
+            "#{window_name}\t#{automatic-rename}",
+        ]
     )
-    p3 = _run(["set-option", "-w", "-t", window_id, "@llmw_backend", backend])
-    p4 = _run(["set-option", "-w", "-t", window_id, "@llmw_wiki_root", wiki_root])
-    if any(p.returncode != 0 for p in (p1, p2, p3, p4)):
+    name_state = None
+    if p.returncode == 0:
+        parts = p.stdout.rstrip("\n").split("\t")
+        if len(parts) >= 2:
+            name_state = WindowNameState(parts[0], parts[1])
+    if not rename_window(window_id, window_name):
         raise ByobuCommandFailed(
-            f"窗口打标失败 (window={window_id}, wiki={wiki})",
-            hint="打标失败 = 窗口对 status 不可见；可手动 kill-window 清理后重试"
+            f"窗口改名失败 (window={window_id}, name={window_name})",
+            hint="rename-window 失败——检查 tmux server 状态"
             + (f"（tmux: {_LAST_STDERR}）" if _LAST_STDERR else ""),
         )
+    tag_window(window_id, wiki, backend, wiki_root)
+    return name_state
+
+
+def release_window(window_id: str, name_state: Optional[WindowNameState]) -> None:
+    """原地退出还原：撤标 + 恢复窗口名（best-effort，窗口已消失时静默）。
+
+    rename-window 会关掉 automatic-rename（实测 tmux 3.8）；原为 on → 只重开开关让 tmux
+    按当前前台命令立即重算名字，原为 off（手动命名）→ rename 回原名。
+    """
+    for opt in _WINDOW_TAGS:
+        _run(["set-option", "-w", "-u", "-t", window_id, opt])
+    if name_state is None:
+        return
+    if name_state.auto_rename == OPTION_ON:
+        _run(["set-option", "-w", "-t", window_id, "automatic-rename", "on"])
+    else:
+        rename_window(window_id, name_state.name)
 
 
 def list_windows() -> List[WindowRow]:
@@ -267,6 +352,49 @@ def attach_session(session: str) -> bool:
     return subprocess.run([_BYOBU_BIN, "attach-session", "-t", session]).returncode == 0
 
 
+def reuse_or_collect(
+    session: str, window_name: str, wiki: str, backend: str
+) -> Tuple[Optional[str], bool]:
+    """复用判定 + dead 收尸：返回 (可复用 window_id 或 None, 是否收掉了 dead 残留)。
+
+    backend 不符 → WindowBackendMismatch（复用会吞掉"切换 agent"的意图）。
+    """
+    found = find_tagged_window(session, window_name, wiki, backend)
+    if found is None:
+        return None, False
+    wid, dead, backend_ok = found
+    if dead:
+        # 收尸：dead pane 无活进程，无需确认；收尸后新开，保持
+        # "1 个 <wiki>-<suffix> 至多 1 个窗口"不变量
+        if (
+            not kill_window(wid)
+            and find_tagged_window(session, window_name, wiki, backend) is not None
+        ):
+            raise ByobuCommandFailed(
+                f"清理 dead 窗口失败 (window={window_name}, id={wid})",
+                hint="旧窗口仍在，拒绝新建同名窗口；可手动 byobu-tmux kill-window -t "
+                f"{wid} 后重试" + (f"（tmux: {_LAST_STDERR}）" if _LAST_STDERR else ""),
+            )
+        return None, True
+    if backend_ok:
+        if select_window(wid):
+            return wid, False
+        if find_tagged_window(session, window_name, wiki, backend) is not None:
+            raise ByobuCommandFailed(
+                f"复用窗口失败 (window={window_name}, id={wid})",
+                hint="旧窗口仍在，拒绝新建同名窗口；可手动 byobu-tmux select-window -t "
+                f"{wid} 诊断" + (f"（tmux: {_LAST_STDERR}）" if _LAST_STDERR else ""),
+            )
+        return None, False
+    # 拒绝：带标活窗但 backend 不符（或老窗口无 @llmw_backend 标）——
+    # 复用会吞掉"切换 agent"的意图；不自动开同名第二窗口（唯一性不变量）
+    raise WindowBackendMismatch(
+        f"窗口 '{window_name}' 正在运行其他 backend 的 agent",
+        hint="先 `llmw wiki --name=<wiki> stop` 收掉旧 session，"
+        "或用 `--window-suffix=SUFFIX` 另开一个并行 session",
+    )
+
+
 def spawn_window(spec: SpawnSpec) -> Tuple[bool, str, bool]:
     """开 agent 窗口或复用带标同名窗口；返回 (created, window_id, collected)。
 
@@ -292,42 +420,9 @@ def spawn_window(spec: SpawnSpec) -> Tuple[bool, str, bool]:
             return True, wid, False
         # 并发下另一个 enter 抢先建了 session → 落入窗口级路径
 
-    collected = False
-    found = find_tagged_window(session, window_name, wiki, backend)
-    if found is not None:
-        wid, dead, backend_ok = found
-        if dead:
-            # 收尸：dead pane 无活进程，无需确认；收尸后新开，保持
-            # "1 个 <wiki>-<suffix> 至多 1 个窗口"不变量
-            if (
-                not kill_window(wid)
-                and find_tagged_window(session, window_name, wiki, backend) is not None
-            ):
-                raise ByobuCommandFailed(
-                    f"清理 dead 窗口失败 (window={window_name}, id={wid})",
-                    hint="旧窗口仍在，拒绝新建同名窗口；可手动 byobu-tmux kill-window -t "
-                    f"{wid} 后重试"
-                    + (f"（tmux: {_LAST_STDERR}）" if _LAST_STDERR else ""),
-                )
-            collected = True
-        elif backend_ok:
-            if select_window(wid):
-                return False, wid, False
-            if find_tagged_window(session, window_name, wiki, backend) is not None:
-                raise ByobuCommandFailed(
-                    f"复用窗口失败 (window={window_name}, id={wid})",
-                    hint="旧窗口仍在，拒绝新建同名窗口；可手动 byobu-tmux select-window -t "
-                    f"{wid} 诊断"
-                    + (f"（tmux: {_LAST_STDERR}）" if _LAST_STDERR else ""),
-                )
-        else:
-            # 拒绝：带标活窗但 backend 不符（或老窗口无 @llmw_backend 标）——
-            # 复用会吞掉"切换 agent"的意图；不自动开同名第二窗口（唯一性不变量）
-            raise WindowBackendMismatch(
-                f"窗口 '{window_name}' 正在运行其他 backend 的 agent",
-                hint="先 `llmw wiki --name=<wiki> stop` 收掉旧窗口，"
-                "或用 `--window-suffix=SUFFIX` 开第二窗口并行",
-            )
+    reuse_wid, collected = reuse_or_collect(session, window_name, wiki, backend)
+    if reuse_wid is not None:
+        return False, reuse_wid, collected
 
     wid = new_window(session, window_name, cwd, shell_cmd)
     if wid is None:

@@ -239,16 +239,26 @@ def build_parser() -> argparse.ArgumentParser:
 
     pw_enter = wiki_sub.add_parser(
         "enter",
-        help="启动 AI agent session (默认 opencode，workspace_local.toml#enter_cli 可切 qodercli；在当前 tmux session 开窗口，不在 tmux 内 → 恰一个可见 session 直接开入其中，否则兜底 llm_workspace + attach)",
+        help="启动 AI agent session（默认 opencode，workspace_local.toml#enter_cli 可切 qodercli）；"
+        "TTY 下原地接管当前窗口（改名 <wiki>-<suffix> + 打标，退出还原），"
+        "非 TTY / --new-window 开成当前 tmux session 的窗口"
+        "（tmux 外 → 恰一个可见 session 直接开入其中，否则兜底 llm_workspace + attach）",
         parents=[common],
     )
     pw_enter.add_argument("--dry-run", action="store_true", dest="dry_run")
+    pw_enter.add_argument(
+        "--new-window",
+        action="store_true",
+        dest="new_window",
+        help="开成 tmux 窗口（默认：TTY 下原地接管当前窗口）",
+    )
     pw_enter.add_argument(
         "--window-suffix",
         default=None,
         dest="window_suffix",
         metavar="SUFFIX",
-        help="并行窗口后缀：拼接为 <wiki>-<suffix>（缺省 main）；同名活窗复用跳转，不存在则新开",
+        help="并行 session 后缀：拼接为 <wiki>-<suffix>（缺省 main）；"
+        "同名带标活窗复用跳转，不存在则启动",
     )
 
     pw_stop = wiki_sub.add_parser(
@@ -675,6 +685,7 @@ def main(argv=None) -> int:
                     args.name,
                     dry_run=args.dry_run,
                     window_suffix=args.window_suffix,
+                    new_window=args.new_window,
                 )
             elif wa == "stop":
                 from llmw.wiki.manager import stop as wiki_stop

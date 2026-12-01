@@ -145,8 +145,9 @@ complete -c llmw -n "__fish_seen_subcommand_from wiki; and __fish_seen_subcomman
 complete -c llmw -n "__fish_seen_subcommand_from wiki; and __fish_seen_subcommand_from config; and __fish_seen_subcommand_from get set unset" -f -a "description"  -d '描述'
 complete -c llmw -n "__fish_seen_subcommand_from wiki; and __fish_seen_subcommand_from config; and __fish_seen_subcommand_from get set unset" -f -a "tags"         -d 'tags (可重复)'
 
-# wiki enter（--dry-run bool / --window-suffix free-form → B 类；无 --name 后置 offer）
+# wiki enter（--dry-run / --new-window bool / --window-suffix free-form → B 类；无 --name 后置 offer）
 complete -c llmw -n "__llmw_subact wiki enter" -l dry-run -d '仅打印决策不启动 agent'
+complete -c llmw -n "__llmw_subact wiki enter" -l new-window -d '开成 tmux 窗口（默认 TTY 下原地接管）'
 complete -c llmw -n "__llmw_subact wiki enter" -a "--window-suffix=" -f -d '并行窗口后缀（拼接为 <wiki>-<suffix>）'
 
 # wiki stop（--window-suffix free-form → B 类；--yes bool；无 --name 后置 offer）
