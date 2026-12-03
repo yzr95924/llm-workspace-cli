@@ -1,8 +1,9 @@
 # AGENTS.md
 
-本仓两件套：`llmw/`（CLI，管理 workspace / wiki 元数据 + tmux 窗口编排）与
-`yzr-llm-wiki-management/`（SKILL，纯 markdown，同仓分发）。CLI 只管元数据与 session
-启动；wiki 内容的语义判断归 session 内的 skill / agent。命令面文档真源 = `README.md`
+本仓三件套：`llmw/`（CLI，管理 workspace / wiki 元数据 + tmux 窗口编排）、
+`yzr-llm-wiki-management/`（SKILL，纯 markdown，同仓分发）与 `opencode/plugins/llmw-wiki/`
+（OpenCode server 插件 + 存量同步命令）。CLI 只管元数据与 session 启动；
+wiki 内容的语义判断归 session 内的 skill / agent。命令面文档真源 = `README.md`
 （受 CI gate 校验；本文件不在 gate 扫描域，勿把命令表复制进来）。
 
 ## 常用命令
@@ -22,6 +23,7 @@ python3 -m llmw --help                            # 免安装直接跑 CLI
 | --- | --- |
 | CLI 子命令 / flag / finding / reason 等枚举 / rule_ref / 语义断言豁免，或 SKILL 文本 | `python3 scripts/test/check_skill_cli_contract.py` |
 | `llmw/content/templates/`（模板或 fixtures） | `python3 scripts/test/smoke_fixtures.py` |
+| `opencode/plugins/llmw-wiki/` | 隔离 OpenCode 实例 smoke：实时事件 + `llmw-wiki-sync` 预览/应用 |
 | `scripts/install.sh` / `uninstall.sh` | `bash scripts/test/test_install_uninstall.sh`（临时 HOME 隔离） |
 
 ## 架构红线与 SSOT
@@ -31,6 +33,8 @@ python3 -m llmw --help                            # 免安装直接跑 CLI
   `raw/external/` 的 anchor + symlink（经 `llmw wiki external` 子命令）。
 - **单向约束**：SKILL 文本不引 CLI 包内符号（`llmw.content.xxx` / `module.SYMBOL` 形态），对 CLI 的感知以接口契约为限——
   只引命令名 / finding 名 / 输出字段值（如 ingest-diff 的 reason）；gate 面 9 判红。
+- **OpenCode 插件写路径分离**：`llmw-wiki` server 插件只处理实时事件；存量回写只经
+  `llmw-wiki-sync --apply` 显式执行，禁止插件启动或重连时自动修改存量标题。
 - 命令面 SSOT = `llmw.cli.build_parser()` 单一 argparse 树。**新增子命令须手动同步
   `completions/` 三件套**（bash / fish / zsh，`tests/test_completions_sync.py` 守护，
   历史漂移过数月）。

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# scripts/uninstall.sh — install.sh 的逆操作：删 wrapper + 清 PATH marker 块 + 删 completion
+# scripts/uninstall.sh — install.sh 的逆操作：删 wrapper + 清 PATH marker 块 + 删 completion + 删本仓 symlink
 set -euo pipefail
 
 # marker 对：(start, end)；awk 按字符串整行匹配
@@ -41,25 +41,31 @@ for f in \
   done
 done
 
-# 删 SKILL 的 agent skill symlink（与 install.sh 对称）。
-# 安全检查：仅删指向本仓的 symlink，真实目录与外部 symlink 一律不碰。
-uninstall_skill_links() {
-  local repo_root
-  repo_root="$(cd "$(dirname "$0")/.." && pwd)"
-  local d name target real
-  for d in "$HOME/.agents/skills"; do
-    for name in yzr-llm-wiki-management; do
-      target="$d/$name"
-      if [ -L "$target" ]; then
-        real="$(readlink "$target")"
-        if [ "$real" = "$repo_root/$name" ]; then
-          rm -f "$target"
-          echo "已删除 skill symlink: $target"
-        fi
-      fi
-    done
-  done
+# 删指向本仓的 symlink（与 install.sh 对称）。真实目录与外部 symlink 一律不碰。
+uninstall_repo_symlink() {
+  local target="$1" expected="$2"
+  if [ -L "$target" ]; then
+    local real
+    real="$(readlink "$target")"
+    if [ "$real" = "$expected" ]; then
+      rm -f "$target"
+      echo "已删除 symlink: $target"
+    fi
+  fi
 }
-uninstall_skill_links
 
-echo "已卸载 llmw（wrapper + completion 已删除，rc marker 块已清理）。"
+uninstall_links() {
+  local repo_root name target
+  repo_root="$(cd "$(dirname "$0")/.." && pwd)"
+  for name in yzr-llm-wiki-management; do
+    target="$HOME/.agents/skills/$name"
+    uninstall_repo_symlink "$target" "$repo_root/$name"
+  done
+  target="${XDG_CONFIG_HOME:-$HOME/.config}/opencode/plugins/llmw-wiki"
+  uninstall_repo_symlink "$target" "$repo_root/opencode/plugins/llmw-wiki"
+}
+uninstall_links
+
+rm -f "$HOME/.local/bin/llmw-wiki-sync"
+
+echo "已卸载 llmw（wrapper、completion、OpenCode 插件链接已清理；session 标题不回滚）。"

@@ -186,6 +186,41 @@ test_uninstall_keeps_foreign_skill_dir() {
   assert_exists "$TMPHOME/.agents/skills/yzr-llm-wiki-management/keep.txt"
 }
 
+# Goal: Verify the OpenCode plugin and sync launcher are installed together
+# Case: A fresh install with the default XDG config path
+# Checks: Plugin symlink target, launcher executable, and sync.py reference
+test_install_registers_opencode_plugin() {
+  run_install /bin/zsh "$PYDIR:/usr/bin:/bin"
+  [ "$INST_CODE" = 0 ] || { cat "$TMPHOME/inst.out"; exit 1; }
+  local target="$TMPHOME/.config/opencode/plugins/llmw-wiki"
+  [ -L "$target" ] || { echo "    FAIL: OpenCode plugin 不是 symlink"; exit 1; }
+  [ "$(readlink "$target")" = "$REPO/opencode/plugins/llmw-wiki" ] || { echo "    FAIL: 插件 symlink 指向错误"; exit 1; }
+  assert_executable "$TMPHOME/.local/bin/llmw-wiki-sync"
+  assert_contains "$TMPHOME/.local/bin/llmw-wiki-sync" "sync.py"
+}
+
+# Goal: Verify uninstall removes only this repository's OpenCode integration
+# Case: Uninstall after a normal install
+# Checks: Plugin symlink and sync launcher are absent
+test_uninstall_removes_opencode_plugin() {
+  run_install /bin/zsh "$PYDIR:/usr/bin:/bin"
+  run_uninstall "$PYDIR:/usr/bin:/bin"
+  [ "$UNINST_CODE" = 0 ] || { cat "$TMPHOME/uninst.out"; exit 1; }
+  assert_not_exists "$TMPHOME/.config/opencode/plugins/llmw-wiki"
+  assert_not_exists "$TMPHOME/.local/bin/llmw-wiki-sync"
+}
+
+# Goal: Verify uninstall does not remove a foreign plugin directory
+# Case: A real directory already occupies the plugin target
+# Checks: The foreign directory and its contents remain
+test_uninstall_keeps_foreign_opencode_plugin() {
+  local target="$TMPHOME/.config/opencode/plugins/llmw-wiki"
+  mkdir -p "$target"
+  echo keep > "$target/keep.txt"
+  run_uninstall "$PYDIR:/usr/bin:/bin"
+  assert_exists "$target/keep.txt"
+}
+
 # ---- runner ----
 TESTS=(
   test_install_creates_wrapper
@@ -205,6 +240,9 @@ TESTS=(
   test_install_does_not_overwrite_foreign_dir
   test_uninstall_removes_skill_symlinks
   test_uninstall_keeps_foreign_skill_dir
+  test_install_registers_opencode_plugin
+  test_uninstall_removes_opencode_plugin
+  test_uninstall_keeps_foreign_opencode_plugin
 )
 
 run_test() {

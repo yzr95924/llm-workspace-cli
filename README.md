@@ -5,7 +5,7 @@ wiki 内容（ingest / lint / query）由
 [`yzr-llm-wiki-management`](https://github.com/yzr95924/llm-workspace-cli/tree/master/yzr-llm-wiki-management)
 skill 在 session 内负责；跨 wiki / workspace 内容操作已退役（无宪法、无 skill）；workspace 根
 `AGENTS.md` 只引入跨 wiki 共享 `MEMORY/`，不承载内容工作流；workspace 仅是 wiki 的 git 仓容器。
-SKILL 与 CLI **同仓**。
+SKILL、CLI 与 OpenCode 插件 `llmw-wiki` **同仓**。
 
 ## 安装
 
@@ -16,11 +16,12 @@ cd llm-workspace-cli
 ```
 
 生成 `~/.local/bin/llmw`（wrapper 内嵌本仓库路径，用 `PYTHONPATH` 解析 `llmw` 包，**无需 pip/venv**）。
-同时注册 PATH / completion（bash/fish/zsh 三套）与 SKILL 的 symlink；装完 source 对应 shell rc 即可。
-Python 3.12+ 零第三方依赖。PDF 转 Markdown 依赖外部 Docling 命令，一次性安装：
+同时注册 PATH / completion（bash/fish/zsh 三套）、SKILL 的 symlink、OpenCode 插件 `llmw-wiki` 与
+`llmw-wiki-sync`；装完 source 对应 shell rc 即可。Python 3.12+ 零第三方依赖。
+PDF 转 Markdown 依赖外部 Docling 命令，一次性安装：
 `uv tool install --python 3.12 docling`；不装也不影响 `llmw` 其余功能。
 
-卸载（删 wrapper + PATH marker + completion + skill symlink，**不删仓库、不删 workspace 数据**）：
+卸载（删 wrapper + PATH marker + completion + skill symlink + OpenCode 插件链接，**不删仓库、不删 workspace 数据、不回滚 session 标题**）：
 
 ```bash
 ./scripts/uninstall.sh
@@ -81,6 +82,11 @@ AGENTS.md 由 agent 原生加载：
 | `opencode`（默认） | `opencode <wiki>` |
 
 `llmw config unset enter_cli` 回退默认。
+
+### OpenCode session 前缀
+
+安装脚本会注册 `llmw-wiki` server 插件，新建、改名和移动的 wiki session 自动获得 `[wiki名] ` 前缀。
+存量 session 默认只预览：`llmw-wiki-sync`；确认清单后用 `llmw-wiki-sync --apply` 回写。
 
 ### 启动模式（enter）/ 窗口模式（status / stop）
 

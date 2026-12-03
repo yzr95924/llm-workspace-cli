@@ -37,10 +37,10 @@ CONTRACT_MDS = sorted(
 )
 
 FENCE_RE = re.compile(r"```[a-zA-Z]*\n(.*?)```", re.DOTALL)
-INLINE_CMD_RE = re.compile(r"`(llmw[^`\n]*)`")
+INLINE_CMD_RE = re.compile(r"`(llmw(?!-)[^`\n]*)`")
 # 跨行允许的正则——仅用于"发现本该行内命令被换行切开"的检查；非贪婪 + 排除
 # 单引号内 backtick，DOTALL 让 . 匹配换行。
-WRAPPED_INLINE_RE = re.compile(r"`(llmw[^`]*?)`", re.DOTALL)
+WRAPPED_INLINE_RE = re.compile(r"`(llmw(?!-)[^`]*?)`", re.DOTALL)
 # 裸 semver —— bump wiki_format_version 时漏改 prose 会静默腐烂（无 lint 兜底）；
 # 豁免：upgrade-workflow.md 整文件（按设计它是唯一允许锚定历史版本的文件）。
 SEMVER_RE = re.compile(r"\bv?\d+\.\d+\.\d+\b")
