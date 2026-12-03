@@ -31,14 +31,17 @@ assert_not_contains() { ! grep -qF "$2" "$1" 2>/dev/null || { echo "    assert_n
 assert_count()        { local n; n="$(grep -cF "$2" "$1" 2>/dev/null || true)"; [ "$n" = "$3" ] || { echo "    assert_count FAIL: $1 有 $n 个 '$2'，期望 $3"; exit 1; }; }
 
 # 受控环境跑 install/uninstall/wrapper，退出码存入全局
+# XDG_* 一并钉到临时 HOME：install/uninstall 按 XDG 定位 config/data，
+# 外部值（GitHub ubuntu runner 镜像全局导出 XDG_CONFIG_HOME）会让写入落到临时 HOME 之外
 run_install() {
   HOME="$TMPHOME" SHELL="${1:-/bin/zsh}" PATH="${2:-$PYDIR:/usr/bin:/bin}" \
+    XDG_CONFIG_HOME="$TMPHOME/.config" XDG_DATA_HOME="$TMPHOME/.local/share" \
     bash "$INSTALL" >"$TMPHOME/inst.out" 2>&1
   INST_CODE=$?
 }
 run_uninstall() {
-  HOME="$TMPHOME" PATH="${1:-$PYDIR:/usr/bin:/bin}" \
-    bash "$UNINSTALL" >"$TMPHOME/uninst.out" 2>&1
+  HOME="$TMPHOME" XDG_CONFIG_HOME="$TMPHOME/.config" XDG_DATA_HOME="$TMPHOME/.local/share" \
+    PATH="${1:-$PYDIR:/usr/bin:/bin}" bash "$UNINSTALL" >"$TMPHOME/uninst.out" 2>&1
   UNINST_CODE=$?
 }
 run_llmw() {
