@@ -239,7 +239,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     pw_enter = wiki_sub.add_parser(
         "enter",
-        help="启动 AI agent session（默认 opencode，workspace_local.toml#enter_cli 可切 qodercli）；"
+        help="启动 AI agent session（默认 opencode）；"
         "TTY 下原地接管当前窗口（改名 <wiki>-<suffix> + 打标，退出还原），"
         "非 TTY / --new-window 开成当前 tmux session 的窗口"
         "（tmux 外 → 恰一个可见 session 直接开入其中，否则兜底 llm_workspace + attach）",

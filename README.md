@@ -70,19 +70,17 @@ llmw wiki --name=llm-systems remove --purge --yes
 | `llmw wiki --name=NAME stop [--window-suffix=SUFFIX] [--yes\|-y]` | 终止该 wiki 的 agent 窗口 |
 | `llmw wiki --path=DIR import-pdf --source=PATH_OR_URL [--slug=SLUG]` | PDF 转纯文本 Markdown 导入 `raw/articles/`（图片只留占位符）；原 PDF 不入 wiki |
 
-### agent CLI 切换（`wiki enter` 的 backend）
+### agent CLI 配置（`wiki enter` 的 backend）
 
 `enter_cli`（`llmw config` 设置，存 `workspace_local.toml`，gitignored / 主机相关）决定
-`wiki enter` 用哪个 agent CLI（两 backend 均以 wiki 根为工作目录，AGENTS.md 由 agent 原生加载）：
+`wiki enter` 用哪个 agent CLI。当前仅支持 `opencode`（默认），以 wiki 根为工作目录，
+AGENTS.md 由 agent 原生加载：
 
 | `enter_cli` | 命令 |
 | --- | --- |
 | `opencode`（默认） | `opencode <wiki>` |
-| `qodercli` | `qodercli --add-dir <wiki>` |
 
-```bash
-llmw config set enter_cli qodercli   # 切换；llmw config unset enter_cli 回退默认
-```
+`llmw config unset enter_cli` 回退默认。
 
 ### 启动模式（enter）/ 窗口模式（status / stop）
 
