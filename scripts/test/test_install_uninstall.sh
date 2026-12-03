@@ -88,7 +88,9 @@ test_path_marker_written_to_all_shells() {
   # 以 rc marker 为准（旧 already 看 install 进程 PATH 的逻辑已移除——进程 PATH 不代表 rc 已配置，不可靠）。
   run_install /bin/zsh "$PYDIR:/usr/bin:/bin"
   [ "$INST_CODE" = 0 ] || { cat "$TMPHOME/inst.out"; exit 1; }
-  assert_contains "$TMPHOME/.bashrc"                  "# >>> llmw (managed by install.sh) >>>"
+  local bash_rc=".bashrc"
+  if [ "$(uname)" = "Darwin" ]; then bash_rc=".bash_profile"; fi
+  assert_contains "$TMPHOME/$bash_rc"                 "# >>> llmw (managed by install.sh) >>>"
   assert_contains "$TMPHOME/.zshrc"                   "# >>> llmw (managed by install.sh) >>>"
   assert_contains "$TMPHOME/.config/fish/config.fish" "# >>> llmw (managed by install.sh) >>>"
   # fish 用 fish 语法（set -gx），不是 bash 的 case/esac
