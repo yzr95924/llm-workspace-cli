@@ -92,6 +92,12 @@ OpenCode V2 默认使用共享 background service 持有 session 和执行状态
 `opencode serve`，也不在窗口与 session 之间保存固定映射。`wiki enter` 只启动
 `opencode <wiki>`，创建、切换和恢复 session 都在 OpenCode 内完成。
 
+`wiki enter` 会为本次启动注入 OpenCode CLI 设置 `tabs.scope=cwd` 和 `session.new_location=launch`：
+tabs 按 wiki 目录分开，新建 session 回到 wiki 根；尚未保存 `/sessions` 范围偏好时，`/sessions` 默认只列
+当前目录。注入会合并已有的 `OPENCODE_CLI_CONFIG_CONTENT`，不修改全局 `cli.json`。如果用户之前在
+`/sessions` 里选择过“全部项目”，该持久化偏好优先，需要按 `Ctrl+A` 切回当前目录。这是工作流作用域，
+不是硬隔离；`/open`、精确 sessionID 仍可访问外部 session。
+
 `llmw-wiki` 包含 server 插件与 TUI 插件：
 
 - server 插件给来源于 llmw wiki 的 session 标题加 `[wiki名]` 前缀（前缀后带一个空格），并维护

@@ -231,6 +231,13 @@ class AgentLaunchFailed(LlmwError):
     user_message = "agent CLI 启动失败"
 
 
+class InvalidAgentConfig(LlmwError):
+    """agent 启动配置无法合并（如 OPENCODE_CLI_CONFIG_CONTENT 非法）。"""
+
+    exit_code = 1
+    user_message = "agent 启动配置无效"
+
+
 class ByobuNotFound(LlmwError):
     exit_code = 2
     user_message = "byobu-tmux 不在 PATH"

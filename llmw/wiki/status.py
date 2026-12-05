@@ -147,10 +147,8 @@ def _frontend_cells(rows: List[Dict]) -> List[Dict]:
             )
         cells.append(
             {
-                "wiki": row["wiki"],
                 "window": row["window"],
                 "tmux_session": row["tmux_session"],
-                "backend": row.get("backend") or "-",
                 "state": _STATE_DISPLAY.get(row["state"], "?"),
                 "uptime": _fmt_dur(row["uptime_seconds"])
                 if "uptime_seconds" in row
@@ -166,14 +164,18 @@ def _display_title(title: str) -> str:
     return title if len(title) <= _TITLE_WIDTH else title[: _TITLE_WIDTH - 1] + "…"
 
 
+def _display_directory(directory: str) -> str:
+    if not directory:
+        return "-"
+    return opencode.sanitize_terminal_text(str(Path(directory).resolve()))
+
+
 def _session_cells(rows: List[Dict]) -> List[Dict]:
     cells = []
     for row in rows:
         cells.append(
             {
-                "wiki_or_directory": opencode.sanitize_terminal_text(row["directory"])
-                if row["scope"] == "external"
-                else row["wiki"],
+                "directory": _display_directory(row["directory"]),
                 "window": row["window"],
                 "session_id": row["session_id"] or "-",
                 "focused": "yes" if row["focused"] else "no",
@@ -187,21 +189,19 @@ def _session_cells(rows: List[Dict]) -> List[Dict]:
 
 def _render_status(view: Dict) -> None:
     frontend_headers = {
-        "wiki": "WIKI",
         "window": "WINDOW",
         "tmux_session": "TMUX_SESSION",
-        "backend": "BACKEND",
-        "state": "STATE",
+        "state": "FRONTEND",
         "uptime": "UPTIME",
-        "inactive": "INACTIVE",
+        "inactive": "LAST_ACTIVITY",
     }
     session_headers = {
-        "wiki_or_directory": "WIKI_OR_DIRECTORY",
         "window": "WINDOW",
+        "directory": "DIRECTORY",
         "session_id": "SESSION_ID",
-        "focused": "FOCUSED",
+        "focused": "CURRENT",
         "scope": "SCOPE",
-        "state": "STATE",
+        "state": "SESSION",
         "title": "TITLE",
     }
     _print_table("FRONTENDS", frontend_headers, _frontend_cells(view["frontends"]))

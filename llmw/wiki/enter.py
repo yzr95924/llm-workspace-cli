@@ -19,9 +19,14 @@ import signal
 import subprocess
 import sys
 from pathlib import Path
-from typing import List, NamedTuple, Optional, Tuple
+from typing import Dict, List, NamedTuple, Optional, Tuple
 
-from llmw.backends import DEFAULT_BACKEND, KNOWN_BACKENDS, build_backend_argv
+from llmw.backends import (
+    DEFAULT_BACKEND,
+    KNOWN_BACKENDS,
+    build_backend_argv,
+    build_backend_env,
+)
 from llmw.errors import (
     AgentLaunchFailed,
     AgentNotFound,
@@ -50,6 +55,7 @@ class LaunchSpec(NamedTuple):
     cmd: List[str]
     backend: str
     in_place: bool
+    env: Dict[str, str]
 
 
 def _select_target_session() -> _TargetSession:
@@ -89,7 +95,8 @@ def _print_dry_run_head(spec: LaunchSpec) -> None:
     print("[llmw] cmd:", file=sys.stdout)
     print(f"  {' '.join(spec.cmd)}", file=sys.stdout)
     print(
-        f"[llmw] env: LLM_WIKI_ROOT={spec.wiki_path}（命令前缀注入，兼容 tmux ≥2.7）",
+        f"[llmw] env: {byobu.format_env_prefix(spec.env)}"
+        "（命令前缀注入，兼容 tmux ≥2.7）",
         file=sys.stdout,
     )
 
@@ -133,7 +140,11 @@ def _print_dry_run_window(spec: LaunchSpec) -> None:
     print(
         f"  byobu-tmux new-window -t <session> -P -F '#{{window_id}}' "
         f"-n {spec.window_name} -c {spec.wiki_path} "
-        f"LLM_WIKI_ROOT={spec.wiki_path} {quoted}",
+        f"{byobu.format_env_prefix(spec.env)} {quoted}",
+        file=sys.stdout,
+    )
+    print(
+        "  byobu-tmux set-option -w -u -t @N @llmw_opencode_client",
         file=sys.stdout,
     )
     print(
@@ -204,7 +215,7 @@ def _spawn(spec: LaunchSpec) -> int:
             wiki=spec.name,
             cwd=str(spec.wiki_path),
             cmd_argv=spec.cmd,
-            env={"LLM_WIKI_ROOT": str(spec.wiki_path)},
+            env=spec.env,
             backend=spec.backend,
             ensure=target.ensure,
         )
@@ -269,7 +280,7 @@ def _run_in_place(spec: LaunchSpec) -> int:
             str(spec.wiki_path),
         )
 
-    env = {**os.environ, "LLM_WIKI_ROOT": str(spec.wiki_path)}
+    env = {**os.environ, **spec.env}
     try:
         proc = subprocess.Popen(
             spec.cmd,
@@ -372,6 +383,7 @@ def enter(
         cmd=build_backend_argv(backend, wiki_path),
         backend=backend,
         in_place=in_place,
+        env=build_backend_env(backend, wiki_path, os.environ),
     )
     if dry_run:
         _print_dry_run_plan(workspace_root, spec, explicit, agents_md)

@@ -400,6 +400,10 @@ def reuse_or_collect(
     )
 
 
+def format_env_prefix(env: Dict[str, str]) -> str:
+    return " ".join(f"{k}={shlex.quote(v)}" for k, v in env.items())
+
+
 def spawn_window(spec: SpawnSpec) -> Tuple[bool, str, bool]:
     """开前端窗口或复用带标同名窗口；返回 (created, window_id, collected)。
 
@@ -413,7 +417,7 @@ def spawn_window(spec: SpawnSpec) -> Tuple[bool, str, bool]:
     resolved = shutil.which(spec.cmd_argv[0]) or spec.cmd_argv[0]
     # env 用 `K=V cmd` 前缀注入（sh -c 原生语义，全版本兼容；tmux -e 要 3.2+）；
     # 调用方只传非敏感变量（LLM_WIKI_ROOT 路径）
-    env_prefix = " ".join(f"{k}={shlex.quote(v)}" for k, v in spec.env.items())
+    env_prefix = format_env_prefix(spec.env)
     shell_cmd = " ".join(shlex.quote(a) for a in [resolved] + list(spec.cmd_argv[1:]))
     if env_prefix:
         shell_cmd = f"{env_prefix} {shell_cmd}"
