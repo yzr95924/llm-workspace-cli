@@ -67,7 +67,7 @@ _llmw() {
 
     local COMMON="--workspace= --json --debug --quiet -q"
     local TOP="init config list status wiki"
-    local WIKI_ACTS="add remove rename show config enter stop lint check-fixtures upgrade ingest-diff write external import-pdf"
+    local WIKI_ACTS="add remove rename show config enter close interrupt stop lint check-fixtures upgrade ingest-diff write external import-pdf"
     local WIKI_WRITE_ACTS="log index touch new"
     local WIKI_EXTERNAL_ACTS="add remove list rebuild"
     local WIKI_LINT_SEVERITY="error warn info all"
@@ -210,7 +210,7 @@ _llmw() {
                     enter)
                         COMPREPLY=($(compgen -W "--dry-run --new-window --window-suffix= $COMMON" -- "$cur"))
                         ;;
-                    stop)
+                    close|interrupt|stop)
                         COMPREPLY=($(compgen -W "--window-suffix= -y --yes $COMMON" -- "$cur"))
                         ;;
                     lint)

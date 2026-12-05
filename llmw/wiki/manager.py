@@ -1,4 +1,4 @@
-"""wiki 级业务: add / remove / rename / show / config / stop"""
+"""wiki 级业务: add / remove / rename / show / config / close / interrupt"""
 
 import errno
 import json
@@ -16,15 +16,17 @@ from llmw.errors import (
     BackupFailed,
     ByobuCommandFailed,
     ByobuNotFound,
+    ConfirmationRequired,
     InvalidConfigKey,
     InvalidWikiName,
     MissingRequiredFlag,
-    MultipleRunningSessions,
-    NoRunningSession,
+    MultipleMatchingWindows,
+    NoMatchingWindow,
     PurgeRequiresConfirmation,
     RenameRequiresConfirmation,
     SchemaVersionUnsupported,
-    StopRequiresConfirmation,
+    SessionNotReported,
+    SessionOutsideWiki,
     WikiDirMissing,
     WikiExists,
     WikiMetadataCorrupt,
@@ -32,8 +34,9 @@ from llmw.errors import (
     WikiSessionActive,
 )
 from llmw.fsutil import atomic_write, now_iso8601, sha256_file
-from llmw.wiki import byobu, init_wiki
+from llmw.wiki import byobu, init_wiki, opencode
 from llmw.wiki import store as wiki_store
+from llmw.wiki.confirm import prompt_yes_no
 from llmw.workspace import store as ws_store
 from llmw.workspace.gitignore import ensure_workspace_gitignore
 
@@ -311,51 +314,61 @@ def remove(
     print(f"[llmw] wiki '{name}' 已取消注册{suffix}", file=sys.stdout)
 
 
-def stop(
-    name: str,
-    window_suffix: Optional[str] = None,
-    yes: bool = False,
-) -> int:
-    """kill wiki 的带标窗口：0 → NoRunningSession；N 且未给 suffix → MultipleRunningSessions；恰 1 → 确认后 kill。
-
-    不查注册表——窗口枚举即现实（关是低频高危动作，显式消歧优先）。
-    """
+def _matching_windows(name: str, window_suffix: Optional[str]) -> List[byobu.WindowRow]:
     if not byobu.byobu_available():
         raise ByobuNotFound(
             "byobu-tmux 不在 PATH",
             hint="安装 byobu（如 apt install byobu / brew install byobu）",
         )
     window_name = byobu.window_name_for(name, window_suffix) if window_suffix else None
-
     candidates = [
         r
         for r in byobu.list_windows()
         if r.wiki == name and (window_name is None or r.window_name == window_name)
     ]
     if not candidates:
-        raise NoRunningSession(
-            f"wiki '{name}' 没有运行中的 session",
-            hint="运行 `llmw status` 查看所有运行中的窗口",
+        raise NoMatchingWindow(
+            f"wiki '{name}' 没有匹配的前端窗口",
+            hint="运行 `llmw status` 查看所有前端",
         )
     if len(candidates) > 1:
         listing = "\n".join(
-            f"  {r.window_name}  (session {r.session}, {r.window_id})"
+            f"  {r.window_name}  (tmux session {r.session}, {r.window_id})"
             for r in candidates
         )
-        raise MultipleRunningSessions(
-            f"wiki '{name}' 有 {len(candidates)} 个运行中的窗口：\n{listing}",
+        raise MultipleMatchingWindows(
+            f"wiki '{name}' 有 {len(candidates)} 个匹配的前端窗口：\n{listing}",
             hint="加 --window-suffix=SUFFIX 指定目标窗口（如 --window-suffix=ingest）",
         )
+    return candidates
 
-    row = candidates[0]
+
+def _confirm_action(prompt: str, non_tty_message: str) -> bool:
+    if not sys.stdin.isatty():
+        raise ConfirmationRequired(
+            non_tty_message,
+            hint="加 --yes 或在 TTY 下手动确认",
+        )
+    return prompt_yes_no(prompt)
+
+
+def close(
+    name: str,
+    window_suffix: Optional[str] = None,
+    yes: bool = False,
+) -> int:
+    row = _matching_windows(name, window_suffix)[0]
     wid, wname, session = row.window_id, row.window_name, row.session
     dead = row.dead == byobu.DEAD_FLAG
 
-    if not yes:
-        if not _confirm_stop(name, wname, dead):
-            print("[llmw] 取消")
-            return 0
-
+    status_desc = "清理已退出残留" if dead else "关闭客户端"
+    prompt = (
+        f"将关闭前端窗口 '{wname}'（wiki '{name}'，{status_desc}），"
+        "不调用 OpenCode interrupt/delete，确认？[y/N]: "
+    )
+    if not yes and not _confirm_action(prompt, "非 TTY 下 close 需要 --yes 确认"):
+        print("[llmw] 取消")
+        return 0
     if not byobu.kill_window(wid):
         raise ByobuCommandFailed(
             f"kill-window 失败 (window={wid})",
@@ -363,31 +376,81 @@ def stop(
         )
     suffix_note = "（已退出残留）" if dead else ""
     print(
-        f"[llmw] ✓ 已终止窗口 '{wname}' (session '{session}'){suffix_note}",
+        f"[llmw] ✓ 已关闭前端窗口 '{wname}' (tmux session '{session}'){suffix_note}；"
+        "未调用 OpenCode interrupt/delete",
         file=sys.stdout,
     )
     return 0
 
 
-def _confirm_stop(name: str, wname: str, dead: bool) -> bool:
-    if not sys.stdin.isatty():
-        raise StopRequiresConfirmation(
-            "非 TTY 下 stop 需要 --yes 确认",
-            hint="加 --yes 或在 TTY 下手动确认",
+def _current_session_id(row: byobu.WindowRow) -> str:
+    if row.dead == byobu.DEAD_FLAG:
+        raise SessionNotReported(
+            "前端窗口已退出，没有可中断的当前 session",
+            hint="运行 `llmw status` 确认前端状态",
         )
-    status_desc = "清理已退出残留" if dead else "运行中 agent 将被终止"
     try:
-        ans = (
-            input(
-                f"将 kill 窗口 '{wname}'（wiki '{name}'，{status_desc}），确认？[y/N]: "
-            )
-            .strip()
-            .lower()
+        report = opencode.parse_client_report(row.opencode_client)
+    except (ValueError, KeyError, TypeError) as e:
+        raise SessionNotReported(
+            "当前 session 报告无效",
+            hint="确认 llmw-wiki TUI 插件已加载，并重新打开前端",
+        ) from e
+    if not report or not report["current"]:
+        raise SessionNotReported(
+            "客户端尚未上报当前 OpenCode session",
+            hint="确认当前 TUI 路由为 session，并已加载 llmw-wiki TUI 插件",
         )
-    except (EOFError, KeyboardInterrupt):
-        print()
-        ans = "n"
-    return ans in ("y", "yes")
+    return report["current"]
+
+
+def _interrupt_target(expected_root: Path, name: str, row: byobu.WindowRow):
+    session_id = _current_session_id(row)
+    session = opencode.get_session(session_id)
+    session_root = opencode.session_wiki_root(session)
+    if session_root != expected_root:
+        directory = opencode.sanitize_terminal_text(
+            session.get("location", {}).get("directory", "")
+        )
+        raise SessionOutsideWiki(
+            f"当前 session 目录为 {directory}，不属于 wiki '{name}'",
+            hint="在 OpenCode 中切回目标 wiki 的 session，或使用 OpenCode 原生 interrupt",
+        )
+    return session_id, session
+
+
+def interrupt(
+    workspace_root: Path,
+    name: str,
+    window_suffix: Optional[str] = None,
+    yes: bool = False,
+) -> int:
+    expected_root = resolve_wiki_path(workspace_root, name).resolve()
+    row = _matching_windows(name, window_suffix)[0]
+    session_id, session = _interrupt_target(expected_root, name, row)
+    display_title = (
+        opencode.sanitize_terminal_text(session.get("title") or "") or "(untitled)"
+    )
+    prompt = (
+        f"将中断 wiki '{name}' 前端 '{row.window_name}' 的当前 session：\n"
+        f"  title: {display_title}\n"
+        f"  sessionID: {session_id}\n"
+        "只中断当前执行，保留窗口和 session，确认？[y/N]: "
+    )
+    if not yes and not _confirm_action(prompt, "非 TTY 下 interrupt 需要 --yes 确认"):
+        print("[llmw] 取消")
+        return 0
+    if not opencode.interrupt(session_id):
+        print(
+            f"[llmw] session '{session_id}' 当前没有正在执行的任务",
+            file=sys.stdout,
+        )
+        return 0
+    print(
+        f"[llmw] ✓ 已中断 OpenCode session '{session_id}'；前端窗口保留",
+        file=sys.stdout,
+    )
+    return 0
 
 
 def _rollback_rename(
@@ -424,7 +487,7 @@ def _rollback_rename(
 
 
 def _ensure_no_active_windows(old: str) -> None:
-    """rename 预检硬阻断：tmux 窗口带 @llmw_wiki 标，rename 后标签失联（stop/status
+    """rename 预检硬阻断：tmux 窗口带 @llmw_wiki 标，rename 后标签失联（close/status
     定位不到），且窗内 agent 持旧 cwd 会往 registry 不再认识的路径持续写入。"""
     if not byobu.byobu_available():
         return
@@ -435,8 +498,8 @@ def _ensure_no_active_windows(old: str) -> None:
         f"  {r.window_name}  (session {r.session}, {r.window_id})" for r in active
     )
     raise WikiSessionActive(
-        f"wiki '{old}' 有 {len(active)} 个 agent 窗口（含已退出残留）:\n{listing}",
-        hint=f"先运行 `llmw wiki --name={old} stop`（多窗口用 --window-suffix 消歧）再 rename",
+        f"wiki '{old}' 有 {len(active)} 个前端窗口（含已退出残留）:\n{listing}",
+        hint=f"先运行 `llmw wiki --name={old} close`（多窗口用 --window-suffix 消歧）再 rename",
     )
 
 

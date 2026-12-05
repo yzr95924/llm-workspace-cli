@@ -17,6 +17,7 @@ from llmw.errors import (
 from llmw.fsutil import atomic_write, now_iso8601
 
 SCHEMA_VERSION_SUPPORTED = 2
+WIKI_METADATA_FILENAME = "wiki_metadata.toml"
 # 首字符必须 [a-z0-9]（-/_ 开头与目录/路径语义冲突）
 NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 TAG_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,31}$")
@@ -63,7 +64,7 @@ def validate_topic(topic: str) -> None:
 
 def load(wiki_dir: Path) -> WikiMetadata:
     """从 <wiki_dir>/wiki_metadata.toml 加载并校验"""
-    toml_path = wiki_dir / "wiki_metadata.toml"
+    toml_path = wiki_dir / WIKI_METADATA_FILENAME
     with open(toml_path, "rb") as f:
         raw = toml_loads(f.read().decode("utf-8"))
 
@@ -107,7 +108,7 @@ def load(wiki_dir: Path) -> WikiMetadata:
 
 def save(wiki_dir: Path, meta: WikiMetadata) -> None:
     """原子写回 wiki_metadata.toml"""
-    toml_path = wiki_dir / "wiki_metadata.toml"
+    toml_path = wiki_dir / WIKI_METADATA_FILENAME
     data = {
         "schema_version": meta.schema_version,
         "name": meta.name,
@@ -139,7 +140,7 @@ def create_skeleton(wiki_dir: Path, name: str, topic: str) -> WikiMetadata:
         .replace("{{NOW_ISO8601}}", now)
     )
 
-    toml_path = wiki_dir / "wiki_metadata.toml"
+    toml_path = wiki_dir / WIKI_METADATA_FILENAME
     atomic_write(toml_path, text)
 
     return load(wiki_dir)

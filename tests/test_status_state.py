@@ -1,176 +1,259 @@
-"""llmw status STATE 判定纯函数测试。
+"""llmw status 前端状态与 OpenCode 客户端关联的纯函数测试。"""
 
-覆盖 llmw/backends.match_working/match_waiting（模式注册表，单一真源）、
-llmw/wiki/status._classify_state（判定短路优先级）、_state_sorted（actionable-first）。
+import json
+import subprocess
 
-只测纯函数——capture-pane 经 monkeypatch，零 tmux/subprocess 依赖（CI 无 tmux 可跑）。
-模式样本为合成文本，结构源自 opencode 2.0.22 真实屏幕（2026-10-05 实测：
-工作态底部状态行含 "esc interrupt" + ⬝/■ 进度字符；空闲态底部输入行
-"ctrl+p commands"）。
-"""
+import pytest
 
-from llmw.backends import match_waiting, match_working
-from llmw.wiki import byobu
-from llmw.wiki.status import _classify_state, _state_sorted
-
-# ===== match_working / match_waiting（llmw/backends.py） =====
-
-
-def test_match_working_opencode_esc_interrupt():
-    tail = "╭─ esc interrupt\n╰─ ctrl+p commands  │  esc to cancel"
-    assert match_working(tail, "opencode") is True
-
-
-def test_match_working_opencode_spinner():
-    # opencode v2 忙碌行（2.0.22 实测）：spinner 为 ⬝/■ 进度字符
-    tail = "   ⬝⬝■■■■■■ esc interrupt"
-    assert match_working(tail, "opencode") is True
-
-
-def test_match_working_opencode_spinner_only():
-    # spinner 兜底：无 esc interrupt 时仅凭进度字符判工作态
-    tail = "⬝⬝ running your request"
-    assert match_working(tail, "opencode") is True
-
-
-def test_match_working_opencode_absent():
-    assert match_working("just a shell prompt $ ", "opencode") is False
-
-
-def test_match_working_unregistered_backend_false():
-    # 未知 / 无标 → 一律 False（调用方降级 unknown）
-    assert match_working("esc interrupt", "nonexistent") is False
-    assert match_working("esc interrupt", None) is False
-
-
-def test_match_waiting_opencode_input_line():
-    tail = "╭─ ctrl+p commands\n╰─ ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀"
-    assert match_waiting(tail, "opencode") is True
-
-
-def test_match_waiting_exclusive_with_working():
-    # working 标志在场时 waiting 必须互斥（判据：waiting AND NOT working）
-    tail = "esc interrupt\nctrl+p commands"
-    assert match_working(tail, "opencode") is True
-    assert match_waiting(tail, "opencode") is False
-
-
-def test_match_waiting_unregistered_backend_false():
-    assert match_waiting("ctrl+p commands", "nonexistent") is False
-    assert match_waiting("ctrl+p commands", None) is False
-
-
-# ===== _classify_state（短路优先级：dead → shell → capture → unknown） =====
+from llmw.errors import (
+    ByobuCommandFailed,
+    OpenCodeRequestFailed,
+    OpenCodeSessionNotFound,
+)
+from llmw.wiki import byobu, opencode
+from llmw.wiki.status import (
+    _build_view,
+    _classify_state,
+    _rows_for_frontend,
+    _state_sorted,
+    _view_exit_code,
+)
 
 
 def _state_dict(**kw):
-    base = {
-        "dead": False,
-        "pcmd": "opencode",
-        "backend": "opencode",
-        "window_id": "@1",
-    }
+    base = {"dead": False, "pcmd": "opencode", "window_id": "@1"}
     base.update(kw)
     return base
 
 
-def test_classify_dead_short_circuit_no_capture(monkeypatch):
+# Goal: Cover frontend-only state classification.
+# Case: dead, shell, and OpenCode frontends are classified.
+# Checks: no screen capture and no inferred agent state.
+def test_classify_frontend_states_without_capture(monkeypatch):
     calls = []
 
     def boom(*a, **k):
         calls.append(1)
         return ""
 
-    monkeypatch.setattr(byobu, "capture_pane_tail", boom)
+    monkeypatch.setattr(byobu, "capture_pane_tail", boom, raising=False)
     assert _classify_state(_state_dict(dead=True)) == "dead"
-    assert calls == []  # dead 短路：零 capture 调用
+    assert _classify_state(_state_dict(pcmd="zsh")) == "shell"
+    assert _classify_state(_state_dict()) == "open"
+    assert calls == []
 
 
-def test_classify_shell_short_circuit_no_capture(monkeypatch):
-    calls = []
-
-    def boom(*a, **k):
-        calls.append(1)
-        return ""
-
-    monkeypatch.setattr(byobu, "capture_pane_tail", boom)
-    for shell in ("fish", "bash", "zsh", "sh", "dash", "ash"):
-        assert _classify_state(_state_dict(pcmd=shell)) == "shell"
-    assert calls == []  # 假活短路：零 capture 调用
-
-
-def test_classify_pcmd_case_insensitive():
-    # pcmd 已由 _row_to_dict 归一为 basename；大小写不敏感
-    assert _classify_state(_state_dict(pcmd="Fish")) == "shell"
+# Goal: Cover actionable frontend ordering.
+# Case: open, shell, and dead windows are mixed.
+# Checks: shell precedes open and dead is last.
+def test_state_sorted_shell_open_dead():
+    rows = [
+        {"wiki": "a", "window": "a-main", "state": "open"},
+        {"wiki": "b", "window": "b-main", "state": "dead"},
+        {"wiki": "c", "window": "c-main", "state": "shell"},
+    ]
+    assert [r["wiki"] for r in _state_sorted(rows)] == ["c", "a", "b"]
 
 
-def test_classify_working_via_capture(monkeypatch):
-    monkeypatch.setattr(byobu, "capture_pane_tail", lambda wid: "⠹ esc interrupt")
-    assert _classify_state(_state_dict()) == "working"
+# Goal: Cover TUI client report parsing.
+# Case: empty, valid, and malformed tag values.
+# Checks: empty is unreported and malformed values fail explicitly.
+def test_parse_client_report():
+    assert opencode.parse_client_report("") is None
+    report = {"current": "ses_a", "open": ["ses_a", "ses_b"]}
+    assert opencode.parse_client_report(json.dumps(report)) == report
+    with pytest.raises(ValueError):
+        opencode.parse_client_report(json.dumps({"current": "ses_a", "open": "ses_b"}))
 
 
-def test_classify_waiting_via_capture(monkeypatch):
-    monkeypatch.setattr(
-        byobu, "capture_pane_tail", lambda wid: "╭─ ctrl+p commands\n╰─ ╹▀▀▀▀"
+def _frontend(raw=""):
+    return {
+        "wiki": "foo",
+        "wiki_root": "/workspace/foo",
+        "window": "foo-main",
+        "tmux_session": "main",
+        "window_id": "@0",
+        "state": "open",
+        "_client_report": raw,
+    }
+
+
+def _data(infos, active=()):
+    return {
+        "active": set(active),
+        "infos": infos,
+        "roots": {
+            session_id: opencode.session_wiki_root(info)
+            for session_id, info in infos.items()
+        },
+        "states": {
+            session_id: ("working" if session_id in active else "idle")
+            for session_id in infos
+        },
+        "errors": {},
+    }
+
+
+# Goal: Cover current and open tab rows.
+# Case: current session is also open and another tab is idle.
+# Checks: focused flag, working/idle state, and row count.
+def test_rows_for_current_and_open_sessions():
+    infos = {
+        "ses_a": {"location": {"directory": "/other/a"}, "title": "A"},
+        "ses_b": {"location": {"directory": "/other/b"}, "title": "B"},
+    }
+    rows = _rows_for_frontend(
+        _frontend(),
+        {"current": "ses_a", "open": ["ses_a", "ses_b"]},
+        "",
+        _data(infos, active={"ses_a"}),
     )
-    assert _classify_state(_state_dict()) == "waiting"
-
-
-def test_classify_unknown_when_backend_unregistered(monkeypatch):
-    # 未知 backend 无模式注册 → capture 到什么都无法判 → unknown
-    monkeypatch.setattr(byobu, "capture_pane_tail", lambda wid: "esc interrupt")
-    assert _classify_state(_state_dict(backend="nonexistent")) == "unknown"
-
-
-def test_classify_unknown_fallback(monkeypatch):
-    monkeypatch.setattr(byobu, "capture_pane_tail", lambda wid: "some random output")
-    assert _classify_state(_state_dict()) == "unknown"
-
-
-def test_classify_window_id_passed_to_capture(monkeypatch):
-    seen = []
-
-    def fake(wid):
-        seen.append(wid)
-        return ""
-
-    monkeypatch.setattr(byobu, "capture_pane_tail", fake)
-    _classify_state(_state_dict(window_id="@42"))
-    assert seen == ["@42"]
-
-
-# ===== _state_sorted（actionable first） =====
-
-
-def _row(wiki, window, state):
-    return {"wiki": wiki, "window": window, "state": state}
-
-
-def test_state_sorted_actionable_first():
-    rows = [
-        _row("a", "main", "working"),
-        _row("b", "main", "dead"),
-        _row("c", "main", "waiting"),
-        _row("d", "main", "shell"),
-        _row("e", "main", "unknown"),
+    assert [(r["session_id"], r["focused"], r["state"]) for r in rows] == [
+        ("ses_a", True, "working"),
+        ("ses_b", False, "idle"),
     ]
-    got = [r["wiki"] for r in _state_sorted(rows)]
-    # waiting/shell（0）最前 → working/unknown（1）→ dead（2）最后
-    assert got == ["c", "d", "a", "e", "b"]
+    assert all(r["scope"] == "external" for r in rows)
 
 
-def test_state_sorted_stable_within_group():
-    rows = [
-        _row("b", "main", "working"),
-        _row("a", "main", "working"),
-        _row("c", "main", "dead"),
+# Goal: Cover same-wiki and external scope.
+# Case: one session is under the frontend wiki and another is elsewhere.
+# Checks: same-wiki scope is wiki and other session is external.
+def test_session_scope_uses_session_directory(tmp_path):
+    wiki_root = tmp_path / "foo"
+    wiki_root.mkdir()
+    (wiki_root / "wiki_metadata.toml").write_text("", encoding="utf-8")
+    frontend = _frontend()
+    frontend["wiki_root"] = str(wiki_root)
+    infos = {
+        "ses_a": {"location": {"directory": str(wiki_root)}, "title": "A"},
+        "ses_b": {"location": {"directory": str(tmp_path / "bar")}, "title": "B"},
+    }
+    rows = _rows_for_frontend(
+        frontend,
+        {"current": "ses_a", "open": ["ses_b"]},
+        "",
+        _data(infos),
+    )
+    assert [r["scope"] for r in rows] == ["wiki", "external"]
+    assert rows[1]["directory"] == str(tmp_path / "bar")
+
+
+# Goal: Cover absent and invalid client reports.
+# Case: no tag, malformed tag, and an empty valid report.
+# Checks: unreported, invalid, and none are distinct.
+def test_absent_invalid_and_empty_reports():
+    data = _data({})
+    unreported = _rows_for_frontend(_frontend(), None, "", data)
+    invalid = _rows_for_frontend(_frontend(), None, "invalid", data)
+    empty = _rows_for_frontend(
+        _frontend(json.dumps({"current": "", "open": []})),
+        {"current": "", "open": []},
+        "",
+        data,
+    )
+    assert unreported[0]["state"] == "unreported"
+    assert invalid[0]["state"] == "invalid"
+    assert empty[0]["state"] == "none"
+
+
+# Goal: Ensure empty reports do not start server queries.
+# Case: no frontend has a reported session.
+# Checks: active_sessions is not called and no server error is invented.
+def test_build_view_without_reports_skips_server(monkeypatch):
+    def boom():
+        raise AssertionError("server must not be queried")
+
+    monkeypatch.setattr(opencode, "active_sessions", boom)
+    frontends = [_frontend()]
+    view = _build_view(frontends)
+    assert view["server_error"] is None
+    assert view["sessions"][0]["state"] == "unreported"
+    assert "_client_report" in frontends[0]
+
+
+# Goal: Cover server failure without false idle states.
+# Case: active session lookup fails.
+# Checks: reported session is unavailable and exit status has an error.
+def test_build_view_server_failure_is_unavailable(monkeypatch):
+    def fail():
+        raise OpenCodeRequestFailed("offline")
+
+    monkeypatch.setattr(opencode, "active_sessions", fail)
+    raw = json.dumps({"current": "ses_a", "open": []})
+    view = _build_view([_frontend(raw)])
+    assert view["sessions"][0]["state"] == "unavailable"
+    assert "offline" in view["server_error"]
+    assert _view_exit_code(view) == 2
+
+
+# Goal: Cover a session deleted after the TUI report.
+# Case: server returns SessionNotFound for a reported ID.
+# Checks: state is missing and no server error is reported.
+def test_build_view_missing_session(monkeypatch):
+    monkeypatch.setattr(opencode, "active_sessions", lambda: {})
+
+    def missing(session_id):
+        raise OpenCodeSessionNotFound("missing")
+
+    monkeypatch.setattr(opencode, "get_session", missing)
+    raw = json.dumps({"current": "ses_a", "open": []})
+    view = _build_view([_frontend(raw)])
+    assert view["sessions"][0]["state"] == "missing"
+    assert view["server_error"] is None
+
+
+# Goal: Cover malformed session location data.
+# Case: server returns a session without a valid location.directory.
+# Checks: session is unavailable instead of aborting status.
+@pytest.mark.parametrize(
+    "session",
+    [
+        {"location": {}},
+        {"location": {"directory": None}},
+        {"location": {"directory": 123}},
+        {"location": {"directory": []}},
+    ],
+)
+def test_build_view_malformed_session_is_unavailable(monkeypatch, session):
+    monkeypatch.setattr(opencode, "active_sessions", lambda: {})
+    monkeypatch.setattr(opencode, "get_session", lambda session_id: session)
+    raw = json.dumps({"current": "ses_a", "open": []})
+    view = _build_view([_frontend(raw)])
+    assert view["sessions"][0]["state"] == "unavailable"
+    assert "location.directory" in view["server_error"]
+
+
+# Goal: Guard standard tag values against silent truncation.
+# Case: a new frontend is tagged with metadata and a clean client report.
+# Checks: report is cleared first and only the four metadata tags receive values.
+def test_tag_window_separates_metadata_from_client_report(monkeypatch):
+    commands = []
+
+    def record(args):
+        commands.append(args)
+        return subprocess.CompletedProcess(args, 0, "", "")
+
+    monkeypatch.setattr(byobu, "_run", record)
+    byobu.tag_window("@0", "foo", "opencode", "/workspace/foo")
+    assert commands[0] == [
+        "set-option",
+        "-w",
+        "-u",
+        "-t",
+        "@0",
+        "@llmw_opencode_client",
     ]
-    got = [r["wiki"] for r in _state_sorted(rows)]
-    assert got == ["a", "b", "c"]  # 同级按 (wiki, window) 字典序
+    assert [args[4] for args in commands[1:]] == list(byobu._WINDOW_META_TAGS)
 
 
-def test_state_sorted_unknown_state_default_rank():
-    # 未知 state 值（未来新增值未入表）→ 按 1 处理（working 档），不崩
-    rows = [_row("a", "main", "future-state"), _row("b", "main", "waiting")]
-    got = [r["wiki"] for r in _state_sorted(rows)]
-    assert got == ["b", "a"]
+# Goal: Make client report cleanup failures visible.
+# Case: tmux rejects the unset operation.
+# Checks: ByobuCommandFailed is raised instead of leaving a stale report.
+def test_clear_client_report_failure_is_explicit(monkeypatch):
+    monkeypatch.setattr(
+        byobu,
+        "_run",
+        lambda args: subprocess.CompletedProcess(args, 1, "", "denied"),
+    )
+    with pytest.raises(ByobuCommandFailed):
+        byobu._clear_client_report("@0")

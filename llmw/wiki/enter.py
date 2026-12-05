@@ -1,6 +1,7 @@
-"""wiki enter — 启动 agent session（backend 由 workspace_local.toml#enter_cli 选）。
+"""wiki enter — 启动 OpenCode 前端（backend 由 workspace_local.toml#enter_cli 选）。
 
-两 backend 均裸启动只传目录；AGENTS.md（含 @import 展开）由 agent 原生加载。
+backend 启动只传 wiki 目录；AGENTS.md（含 @import 展开）由 agent 原生加载。
+session 的创建、切换和恢复由 OpenCode 管理；窗口与后缀只标识 tmux 前端。
 
 TTY 下原地启动：接管当前 tmux 窗口（rename 为 <wiki>-<suffix> + @llmw_* 打标），agent 作为
 子进程接管当前 pane，退出后撤标 + 恢复窗口名。llmw 必须是父进程而不是 exec——exec 之后没有
@@ -158,7 +159,7 @@ def _print_dry_run_plan(
 
 def _report_reuse(window_name: str) -> None:
     print(
-        f"[llmw] ✓ 复用已有窗口 '{window_name}'（agent 已在运行）",
+        f"[llmw] ✓ 复用已有前端窗口 '{window_name}'",
         file=sys.stdout,
     )
 
@@ -191,7 +192,7 @@ def _report_spawn_result(
 
 
 def _spawn(spec: LaunchSpec) -> int:
-    """两 backend 共用的 launch 收口：原地启动 / 开窗复用 + 打标。"""
+    """launch 收口：原地启动 / 开窗复用 + 打标。"""
     if spec.in_place:
         return _run_in_place(spec)
 

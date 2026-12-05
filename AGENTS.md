@@ -1,9 +1,9 @@
 # AGENTS.md
 
-本仓三件套：`llmw/`（CLI，管理 workspace / wiki 元数据 + tmux 窗口编排）、
+本仓三件套：`llmw/`（CLI，管理 wiki 注册表与 OpenCode tmux 前端）、
 `yzr-llm-wiki-management/`（SKILL，纯 markdown，同仓分发）与 `opencode/plugins/llmw-wiki/`
-（OpenCode server 插件 + 存量同步命令）。CLI 只管元数据与 session 启动；
-wiki 内容的语义判断归 session 内的 skill / agent。命令面文档真源 = `README.md`
+（OpenCode server 插件 + TUI 客户端报告 + 存量同步命令）。CLI 只管元数据、tmux 前端及显式的
+OpenCode 查询/中断适配；wiki 内容的语义判断归 session 内的 skill / agent。命令面文档真源 = `README.md`
 （受 CI gate 校验；本文件不在 gate 扫描域，勿把命令表复制进来）。
 
 ## 常用命令
@@ -23,7 +23,7 @@ python3 -m llmw --help                            # 免安装直接跑 CLI
 | --- | --- |
 | CLI 子命令 / flag / finding / reason 等枚举 / rule_ref / 语义断言豁免，或 SKILL 文本 | `python3 scripts/test/check_skill_cli_contract.py` |
 | `llmw/content/templates/`（模板或 fixtures） | `python3 scripts/test/smoke_fixtures.py` |
-| `opencode/plugins/llmw-wiki/` | 隔离 OpenCode 实例 smoke：实时事件 + `llmw-wiki-sync` 预览/应用 |
+| `opencode/plugins/llmw-wiki/` | 隔离 OpenCode 实例 smoke：TUI 客户端报告 + 实时事件 + `llmw-wiki-sync` 预览/应用 |
 | `scripts/install.sh` / `uninstall.sh` | `bash scripts/test/test_install_uninstall.sh`（临时 HOME 隔离） |
 
 ## 架构红线与 SSOT
@@ -33,13 +33,16 @@ python3 -m llmw --help                            # 免安装直接跑 CLI
   `raw/external/` 的 anchor + symlink（经 `llmw wiki external` 子命令）。
 - **单向约束**：SKILL 文本不引 CLI 包内符号（`llmw.content.xxx` / `module.SYMBOL` 形态），对 CLI 的感知以接口契约为限——
   只引命令名 / finding 名 / 输出字段值（如 ingest-diff 的 reason）；gate 面 9 判红。
-- **OpenCode 插件写路径分离**：`llmw-wiki` server 插件只处理实时事件；存量回写只经
-  `llmw-wiki-sync --apply` 显式执行，禁止插件启动或重连时自动修改存量标题。
+- **OpenCode 插件写路径分离**：`llmw-wiki` server 插件只处理实时事件；TUI 插件只向 llmw tmux
+  窗口写 `@llmw_opencode_client`，不改 session 标题。存量回写只经 `llmw-wiki-sync --apply` 显式执行，
+  禁止插件启动或重连时自动修改存量标题。
+- `@llmw_opencode_client` 是 TUI 客户端状态的临时投影，不是 session 账本；TUI 插件是报告值的唯一写入者，
+  CLI 只清理旧值，不持久化其中的 sessionID，也不得从启动参数推断当前 session。标签名由 contract gate 钉住。
 - 命令面 SSOT = `llmw.cli.build_parser()` 单一 argparse 树。**新增子命令须手动同步
   `completions/` 三件套**（bash / fish / zsh，`tests/test_completions_sync.py` 守护，
   历史漂移过数月）。
 - 带值 flag 一律 `--flag=VALUE` 等号形式（CLI 全局拒绝空格分隔；文档中的示例同样要求）。
-- 新增 agent backend 只改 `llmw/backends.py`（`BACKEND_ARGV` + `STATE_PATTERNS`；`KNOWN_BACKENDS` 由 `BACKEND_ARGV` 派生）。
+- 新增 agent backend 只改 `llmw/backends.py`（`BACKEND_ARGV`；`KNOWN_BACKENDS` 由 `BACKEND_ARGV` 派生）。
 - finding 口径唯一入口 = `llmw wiki lint --explain`（注册表 `llmw/content/findings.py`）；skill prose 不得镜像 severity 清单。
 - **运行时输出 = 契约面**：`--help` / stderr / findings `to_action` / plan 字段被 skill prose 信赖为自明（prose 不复述）；
   改这些文案 = 改契约，须同步 grep skill 侧"自明 / 按输出行动"依赖句。

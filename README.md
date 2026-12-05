@@ -1,6 +1,6 @@
 # llmw — Wiki Workspace CLI
 
-一个 workspace = 一个 git 仓，含多个 wiki 子目录。llmw 负责 wiki 创建、元数据与 session 启动；
+一个 workspace = 一个 git 仓，含多个 wiki 子目录。llmw 负责 wiki 创建、元数据与 OpenCode tmux 前端；
 wiki 内容（ingest / lint / query）由
 [`yzr-llm-wiki-management`](https://github.com/yzr95924/llm-workspace-cli/tree/master/yzr-llm-wiki-management)
 skill 在 session 内负责；跨 wiki / workspace 内容操作已退役（无宪法、无 skill）；workspace 根
@@ -38,10 +38,11 @@ llmw init
 llmw wiki --name=llm-systems add --topic="LLM Systems" \
   --display-name="LLM 系统研究" --description="跟踪 LLM 系统论文与博客" \
   --tag=research --tag=llm
-llmw wiki --name=llm-systems enter          # 启动 agent session
+llmw wiki --name=llm-systems enter          # 启动 OpenCode tmux 前端
 llmw wiki --name=llm-systems enter --dry-run  # 先看决策，不执行
 llmw status
-llmw wiki --name=llm-systems stop
+llmw wiki --name=llm-systems interrupt --yes  # 中断客户端当前 session 的执行
+llmw wiki --name=llm-systems close --yes      # 只关闭 tmux 前端
 llmw wiki --name=llm-systems remove --purge --yes
 ```
 
@@ -56,7 +57,7 @@ llmw wiki --name=llm-systems remove --purge --yes
 | `llmw init [--path=PATH]` | 初始化 workspace；默认 `~/yzr-llm-wiki-workspace`。已有 workspace 重跑只补缺失的共享记忆文件，不覆盖既有内容 |
 | `llmw config [get\|set\|unset] [KEY] [VALUE]` | 读写 `workspace.toml` / `workspace_local.toml`；无参数 + TTY 进交互模式，非 TTY 打印字段列表 |
 | `llmw list [--tag=TAG]...` | 列出 wiki（`--tag` 可重复，AND 关系）；GIT 列 = 整目录未提交状态（`dirty` / `clean` / `-` 非 git 或无法判定） |
-| `llmw status [--json] [--tmux]` | 一屏查看所有运行中的 session（STATE/UPTIME/IDLE 列；workspace 被删 → 孤儿清理模式） |
+| `llmw status [--json] [--tmux]` | 分别查看 tmux 前端与客户端关联的 OpenCode session；`--tmux` 只输出前端计数 |
 
 ### wiki 级
 
@@ -67,8 +68,10 @@ llmw wiki --name=llm-systems remove --purge --yes
 | `llmw wiki rename --old=OLD --new=NEW [--json] [--quiet] [--yes\|-y]` | 重命名 wiki（目录 / workspace 索引 / metadata / 骨架头部 topic 全同步；活跃窗口硬阻挡，骨架手改需 `--yes` 确认覆盖） |
 | `llmw wiki --name=NAME show [--json]` | 查看 wiki 详情 |
 | `llmw wiki --name=NAME config [get\|set\|unset] [KEY] [VALUE]` | 读写 `wiki_metadata.toml`；无参数进交互模式 |
-| `llmw wiki --name=NAME enter [--dry-run] [--new-window] [--window-suffix=SUFFIX]` | 启动 agent session（backend 见下）：TTY 下原地接管当前窗口；非 TTY / `--new-window` 开成 tmux 窗口 |
-| `llmw wiki --name=NAME stop [--window-suffix=SUFFIX] [--yes\|-y]` | 终止该 wiki 的 agent 窗口 |
+| `llmw wiki --name=NAME enter [--dry-run] [--new-window] [--window-suffix=SUFFIX]` | 启动 OpenCode 前端：TTY 下原地接管当前窗口；非 TTY / `--new-window` 开成 tmux 窗口 |
+| `llmw wiki --name=NAME interrupt [--window-suffix=SUFFIX] [--yes\|-y]` | 中断客户端当前聚焦 session 的执行；保留窗口和 session，非 TTY 需要 `--yes` |
+| `llmw wiki --name=NAME close [--window-suffix=SUFFIX] [--yes\|-y]` | 只关闭 tmux 前端；不调用 OpenCode interrupt/delete，非 TTY 需要 `--yes` |
+| `llmw wiki --name=NAME stop [--window-suffix=SUFFIX] [--yes\|-y]` | `close` 的兼容别名，不再表示中断后端任务 |
 | `llmw wiki --path=DIR import-pdf --source=PATH_OR_URL [--slug=SLUG]` | PDF 转纯文本 Markdown 导入 `raw/articles/`（图片只留占位符）；原 PDF 不入 wiki |
 
 ### agent CLI 配置（`wiki enter` 的 backend）
@@ -83,22 +86,50 @@ AGENTS.md 由 agent 原生加载：
 
 `llmw config unset enter_cli` 回退默认。
 
-### OpenCode session 前缀
+### OpenCode server 与前端
 
-安装脚本会注册 `llmw-wiki` server 插件，新建、改名和移动的 wiki session 自动获得 `[wiki名] ` 前缀。
-存量 session 默认只预览：`llmw-wiki-sync`；确认清单后用 `llmw-wiki-sync --apply` 回写。
+OpenCode V2 默认使用共享 background service 持有 session 和执行状态；llmw 不启动或监管
+`opencode serve`，也不在窗口与 session 之间保存固定映射。`wiki enter` 只启动
+`opencode <wiki>`，创建、切换和恢复 session 都在 OpenCode 内完成。
 
-### 启动模式（enter）/ 窗口模式（status / stop）
+`llmw-wiki` 包含 server 插件与 TUI 插件：
+
+- server 插件给来源于 llmw wiki 的 session 标题加 `[wiki名]` 前缀（前缀后带一个空格），并维护
+  `metadata.llmw`；存量标题默认只预览，确认后用 `llmw-wiki-sync --apply` 回写。
+- TUI 插件把客户端当前 session 和已打开 tabs 写入所在 tmux 窗口的
+  `@llmw_opencode_client`；该标签是临时报告，不是持久 session 账本。
+- 非 llmw 窗口不会被 TUI 插件打标；插件未加载或尚未上报时，`status` 显示 `unreported`。
+
+`llmw status` 分两部分展示：
+
+- `FRONTENDS`：tmux 窗口及其 `open/shell/dead` 状态，不再从屏幕文本推断 agent 状态。
+- `OPENCODE SESSIONS`：每个客户端当前聚焦和已打开的 session；执行状态来自 server API。
+  客户端切到其他项目时标记 `external` 并显示实际目录。
+
+`--json` 输出 `frontends`、`sessions` 和 `server_error` 三个字段。server 查询失败时仍保留
+tmux 输出，session 标为 `unavailable`，命令退出码为 2。
+
+### 启动模式（enter）/ 窗口模式（status / close）
 
 `wiki enter` 在 TTY 下**原地启动**：当前 tmux 窗口改名为 `<wiki>-<suffix>`（suffix 默认 `main`）并打
-`@llmw_*` 标，agent 作为子进程接管当前 pane；退出后撤标、恢复窗口名，退出码来自 agent。原地 session
-与窗口模式共用同一套标签，`status` / `stop` / 复用跳转完全一致；`stop` 对原地 session 走 `kill-window`
-（连 shell 一起关），想保留 shell 就在 agent 内退出。tmux 外的终端原地启动没有窗口可打标，`status` 不显示。
+`@llmw_*` 标，OpenCode TUI 作为子进程接管当前 pane；退出后撤标、恢复窗口名，退出码来自 TUI。
+原地前端与窗口模式共用同一套标签，`status` / `close` / 复用跳转完全一致；`close` 对原地前端
+走 `kill-window`（连 shell 一起关），想保留 shell 就在 OpenCode 内退出。tmux 外的终端原地启动没有
+窗口可打标，`status` 不显示。
 
 非 TTY（agent 的 bash 工具、脚本）或加 `--new-window` 时开成**当前 tmux session 的一个窗口**。不在 tmux 内时：
 恰有一个可见 session 就直接开入其中，否则兜底 `llm_workspace` session + attach。窗口模式是 fire-and-forget
-（窗口建成即返回 0）。**同名带标活窗（backend 相符）复用跳转，不存在则启动**；要同 wiki 并行多个 session
+（窗口建成即返回 0）。**同名带标活窗（backend 相符）复用跳转，不存在则启动**；要同 wiki 并行多个前端
 就传 `--window-suffix=SUFFIX`。
+
+### 关闭与中断
+
+- `close` 只关闭 tmux 前端，不调用 OpenCode interrupt/delete；session 历史保留，正在执行的任务由
+  OpenCode server 继续。想停止当前生成或工具执行，使用 `interrupt` 或 OpenCode 原生中断。
+- `interrupt` 只作用于客户端当前聚焦 session，不遍历后台 tabs。执行前校验 session 仍属于目标 wiki，
+  并展示 sessionID/title 请求确认；非 TTY 必须 `--yes`。TUI 切换与标签刷新之间存在时间差，因此中断
+  目标是最近一次上报的快照；需要精确指定目标时使用 OpenCode 原生 interrupt。
+- `stop` 是 `close` 的兼容别名，不应再用于表达“终止后端任务”。
 
 ## 退出码
 

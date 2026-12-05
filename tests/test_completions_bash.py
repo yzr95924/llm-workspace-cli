@@ -32,6 +32,8 @@ WIKI_ACTS = [
     "show",
     "config",
     "enter",
+    "close",
+    "interrupt",
     "stop",
     "lint",
     "check-fixtures",
@@ -98,7 +100,9 @@ class TestBashCompletionBehavior:
         assert "--name=" in cands, "wiki pre-action 缺 --name="
         assert "--path=" in cands, "wiki pre-action 缺 --path="
 
-    @pytest.mark.parametrize("act", ["show", "config", "enter", "stop"])
+    @pytest.mark.parametrize(
+        "act", ["show", "config", "enter", "close", "interrupt", "stop"]
+    )
     def test_wiki_post_action_no_name_offer(self, act):
         """CLI 拒收 post-action --name（只挂在 p_wiki 上），补全不应 offer。"""
         cands = _bash_complete(f"llmw wiki {act} ")

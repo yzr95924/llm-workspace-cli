@@ -112,7 +112,7 @@ class InvalidWikiName(LlmwError):
 
 
 class InvalidWindowSuffix(LlmwError):
-    """enter / stop 的 --window-suffix 非法（窗口名拼接失败）。"""
+    """enter / close / interrupt 的 --window-suffix 非法（窗口名拼接失败）。"""
 
     exit_code = 1
     user_message = "window suffix 非法"
@@ -125,32 +125,60 @@ class WindowBackendMismatch(LlmwError):
     user_message = "窗口正在运行不同的 agent backend"
 
 
-class NoRunningSession(LlmwError):
-    """wiki stop 无候选窗口。"""
+class NoMatchingWindow(LlmwError):
+    """前端操作无候选窗口。"""
 
     exit_code = 1
-    user_message = "没有运行中的 session"
+    user_message = "没有匹配的 tmux 前端窗口"
 
 
-class MultipleRunningSessions(LlmwError):
-    """wiki stop 候选 >1 且未给 --window-suffix 消歧。"""
-
-    exit_code = 1
-    user_message = "存在多个运行中的 session，需要 --window-suffix 消歧"
-
-
-class StopRequiresConfirmation(LlmwError):
-    """非 TTY 下 wiki stop 需要 --yes 确认。"""
+class MultipleMatchingWindows(LlmwError):
+    """前端操作候选 >1 且未给 --window-suffix 消歧。"""
 
     exit_code = 1
-    user_message = "非 TTY 下 stop 需要 --yes 确认"
+    user_message = "存在多个匹配的前端窗口，需要 --window-suffix 消歧"
+
+
+class ConfirmationRequired(LlmwError):
+    """非 TTY 下 close / interrupt 需要 --yes 确认。"""
+
+    exit_code = 1
+    user_message = "非 TTY 下该操作需要 --yes 确认"
+
+
+class SessionNotReported(LlmwError):
+    """前端没有可用的当前 OpenCode session 报告。"""
+
+    exit_code = 1
+    user_message = "客户端没有上报当前 OpenCode session"
+
+
+class SessionOutsideWiki(LlmwError):
+    """当前 session 已不属于目标 wiki。"""
+
+    exit_code = 1
+    user_message = "当前 OpenCode session 不属于目标 wiki"
+
+
+class OpenCodeRequestFailed(LlmwError):
+    """opencode api 调用失败或响应不符合 V2 契约。"""
+
+    exit_code = 2
+    user_message = "OpenCode server 请求失败"
+
+
+class OpenCodeSessionNotFound(LlmwError):
+    """server 明确返回 SessionNotFound。"""
+
+    exit_code = 1
+    user_message = "OpenCode session 不存在"
 
 
 class WikiSessionActive(LlmwError):
-    """rename 时旧名挂着带标窗口（含 dead 残留）——标签失联 + 窗内 agent 持旧 cwd，先 stop 再改名。"""
+    """rename 时旧名挂着带标窗口（含 dead 残留）——标签失联 + 窗内 agent 持旧 cwd，先 close 再改名。"""
 
     exit_code = 1
-    user_message = "wiki 有运行中的 agent 窗口，rename 需要先 stop"
+    user_message = "wiki 有打开的前端窗口，rename 需要先 close"
 
 
 class RenameRequiresConfirmation(LlmwError):

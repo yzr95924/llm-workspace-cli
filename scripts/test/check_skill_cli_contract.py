@@ -939,6 +939,35 @@ def main():  # pylint: disable=too-many-branches
                 "rename 须三方同 commit 同步".format(_label, _rel(_p), _env)
             )
 
+    # TUI 客户端报告标签名钉住：TypeScript 写入端与 Python 读取端必须共用同一常量值。
+    _client_tag = "@llmw_opencode_client"
+    for _label, _p in (
+        ("TUI 写入", REPO / "opencode" / "plugins" / "llmw-wiki" / "tui.ts"),
+        ("tmux 读取", REPO / "llmw" / "wiki" / "byobu.py"),
+    ):
+        stats["enum_pins"] += 1
+        if _client_tag not in _read(_p):
+            errors.append(
+                "[client-tag] {}（{}）缺 `{}`——TUI 报告与 CLI 枚举标签须同步".format(
+                    _label, _rel(_p), _client_tag
+                )
+            )
+
+    # wiki 元数据文件名跨 Python store、server 插件和独立 sync 脚本必须一致。
+    _metadata_marker = '"wiki_metadata.toml"'
+    for _label, _p in (
+        ("store 常量", REPO / "llmw" / "wiki" / "store.py"),
+        ("server 插件", REPO / "opencode" / "plugins" / "llmw-wiki" / "index.ts"),
+        ("独立 sync 脚本", REPO / "opencode" / "plugins" / "llmw-wiki" / "sync.py"),
+    ):
+        stats["enum_pins"] += 1
+        if _metadata_marker not in _read(_p):
+            errors.append(
+                "[metadata-marker] {}（{}）缺 `{}`——wiki 元数据文件名须同步".format(
+                    _label, _rel(_p), _metadata_marker
+                )
+            )
+
     # --- 12. 语义断言豁免登记（锚点存在性） ---
     for _ex_file, _ex_anchor in PROSE_EXEMPTIONS:
         stats["exemptions"] += 1

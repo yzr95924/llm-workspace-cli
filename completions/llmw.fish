@@ -60,7 +60,7 @@ set -l TOP_CMDS init config list status wiki -l help -l version
 complete -c llmw -n "not __fish_seen_subcommand_from $TOP_CMDS" -f -a "init"            -d '初始化 workspace'
 complete -c llmw -n "not __fish_seen_subcommand_from $TOP_CMDS" -f -a "config"          -d 'workspace.toml 读写'
 complete -c llmw -n "not __fish_seen_subcommand_from $TOP_CMDS" -f -a "list"            -d '列出 wiki'
-complete -c llmw -n "not __fish_seen_subcommand_from $TOP_CMDS" -f -a "status"          -d '查看运行中的 wiki agent session'
+complete -c llmw -n "not __fish_seen_subcommand_from $TOP_CMDS" -f -a "status"          -d '查看 tmux 前端及关联的 OpenCode session'
 complete -c llmw -n "not __fish_seen_subcommand_from $TOP_CMDS" -f -a "wiki"            -d 'wiki 子命令'
 complete -c llmw -n "not __fish_seen_subcommand_from $TOP_CMDS" -l help         -d '显示帮助'
 complete -c llmw -n "not __fish_seen_subcommand_from $TOP_CMDS" -l version      -d '显示版本'
@@ -94,14 +94,16 @@ complete -c llmw -n "__fish_seen_subcommand_from config; and not __fish_seen_sub
 complete -c llmw -n "__fish_seen_subcommand_from config; and not __fish_seen_subcommand_from wiki; and __fish_seen_subcommand_from set"       -f -a "enter_cli"        -d 'agent CLI (opencode)'
 
 # ===== wiki 子命令 =====
-set -l WIKI_ACTS add remove rename show config enter stop lint check-fixtures upgrade ingest-diff write external import-pdf
+set -l WIKI_ACTS add remove rename show config enter close interrupt stop lint check-fixtures upgrade ingest-diff write external import-pdf
 complete -c llmw -n "__fish_seen_subcommand_from wiki; and not __fish_seen_subcommand_from $WIKI_ACTS" -f -a "add"             -d '新建 wiki'
 complete -c llmw -n "__fish_seen_subcommand_from wiki; and not __fish_seen_subcommand_from $WIKI_ACTS" -f -a "remove"          -d '移除 wiki'
 complete -c llmw -n "__fish_seen_subcommand_from wiki; and not __fish_seen_subcommand_from $WIKI_ACTS" -f -a "rename"          -d '重命名 wiki (目录 + 索引 + metadata)'
 complete -c llmw -n "__fish_seen_subcommand_from wiki; and not __fish_seen_subcommand_from $WIKI_ACTS" -f -a "show"            -d '查看 wiki 详情'
 complete -c llmw -n "__fish_seen_subcommand_from wiki; and not __fish_seen_subcommand_from $WIKI_ACTS" -f -a "config"          -d '读写 wiki_metadata.toml'
-complete -c llmw -n "__fish_seen_subcommand_from wiki; and not __fish_seen_subcommand_from $WIKI_ACTS" -f -a "enter"           -d '启动 AI agent session'
-complete -c llmw -n "__fish_seen_subcommand_from wiki; and not __fish_seen_subcommand_from $WIKI_ACTS" -f -a "stop"            -d '终止 wiki 的 agent 窗口'
+complete -c llmw -n "__fish_seen_subcommand_from wiki; and not __fish_seen_subcommand_from $WIKI_ACTS" -f -a "enter"           -d '启动 OpenCode 前端'
+complete -c llmw -n "__fish_seen_subcommand_from wiki; and not __fish_seen_subcommand_from $WIKI_ACTS" -f -a "close"           -d '关闭 tmux 前端，不中断 OpenCode session'
+complete -c llmw -n "__fish_seen_subcommand_from wiki; and not __fish_seen_subcommand_from $WIKI_ACTS" -f -a "interrupt"       -d '中断客户端当前 OpenCode session'
+complete -c llmw -n "__fish_seen_subcommand_from wiki; and not __fish_seen_subcommand_from $WIKI_ACTS" -f -a "stop"            -d 'close 的兼容别名'
 complete -c llmw -n "__fish_seen_subcommand_from wiki; and not __fish_seen_subcommand_from $WIKI_ACTS" -f -a "lint"            -d 'wiki lint 检查'
 complete -c llmw -n "__fish_seen_subcommand_from wiki; and not __fish_seen_subcommand_from $WIKI_ACTS" -f -a "check-fixtures"  -d 'wiki 骨架探测器'
 complete -c llmw -n "__fish_seen_subcommand_from wiki; and not __fish_seen_subcommand_from $WIKI_ACTS" -f -a "upgrade"         -d 'wiki 升级引擎'
@@ -146,13 +148,17 @@ complete -c llmw -n "__fish_seen_subcommand_from wiki; and __fish_seen_subcomman
 complete -c llmw -n "__fish_seen_subcommand_from wiki; and __fish_seen_subcommand_from config; and __fish_seen_subcommand_from get set unset" -f -a "tags"         -d 'tags (可重复)'
 
 # wiki enter（--dry-run / --new-window bool / --window-suffix free-form → B 类；无 --name 后置 offer）
-complete -c llmw -n "__llmw_subact wiki enter" -l dry-run -d '仅打印决策不启动 agent'
+complete -c llmw -n "__llmw_subact wiki enter" -l dry-run -d '仅打印决策不启动前端'
 complete -c llmw -n "__llmw_subact wiki enter" -l new-window -d '开成 tmux 窗口（默认 TTY 下原地接管）'
 complete -c llmw -n "__llmw_subact wiki enter" -a "--window-suffix=" -f -d '并行窗口后缀（拼接为 <wiki>-<suffix>）'
 
-# wiki stop（--window-suffix free-form → B 类；--yes bool；无 --name 后置 offer）
+# wiki close / interrupt / stop（--window-suffix free-form → B 类；--yes bool；无 --name 后置 offer）
+complete -c llmw -n "__llmw_subact wiki close" -a "--window-suffix=" -f -d '只匹配 <wiki>-<suffix> 窗口'
+complete -c llmw -n "__llmw_subact wiki close" -l yes -s y -d '跳过关窗确认'
+complete -c llmw -n "__llmw_subact wiki interrupt" -a "--window-suffix=" -f -d '只匹配 <wiki>-<suffix> 窗口'
+complete -c llmw -n "__llmw_subact wiki interrupt" -l yes -s y -d '跳过中断目标确认'
 complete -c llmw -n "__llmw_subact wiki stop" -a "--window-suffix=" -f -d '只匹配 <wiki>-<suffix> 窗口'
-complete -c llmw -n "__llmw_subact wiki stop" -l yes -s y -d '跳过确认'
+complete -c llmw -n "__llmw_subact wiki stop" -l yes -s y -d '跳过关窗确认'
 
 # wiki lint（--severity 有离散值 → A 类候选；其余 bool）
 complete -c llmw -n "__llmw_subact wiki lint" -a "--severity=error" -f -d '仅 error'

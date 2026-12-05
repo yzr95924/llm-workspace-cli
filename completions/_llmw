@@ -32,7 +32,7 @@ _llmw() {
         'init:初始化 workspace'
         'config:workspace.toml 读写'
         'list:列出 wiki'
-        'status:查看运行中的 wiki agent session'
+        'status:查看 tmux 前端及关联的 OpenCode session'
         'wiki:wiki 子命令'
     )
 
@@ -164,8 +164,10 @@ _llmw_wiki() {
         'rename:重命名 wiki (目录 + 索引 + metadata)'
         'show:查看 wiki 详情'
         'config:读写 wiki_metadata.toml'
-        'enter:启动 AI agent session'
-        'stop:终止 wiki 的 agent 窗口'
+        'enter:启动 OpenCode 前端'
+        'close:关闭 tmux 前端，不中断 OpenCode session'
+        'interrupt:中断客户端当前 OpenCode session'
+        'stop:close 的兼容别名'
         'lint:wiki lint 检查'
         'check-fixtures:wiki 骨架探测器'
         'upgrade:wiki 升级引擎'
@@ -267,12 +269,12 @@ _llmw_wiki() {
                     ;;
                 enter)
                     _arguments \
-                        '--dry-run[仅打印决策不启动 agent]' \
+                        '--dry-run[仅打印决策不启动前端]' \
                         '--new-window[开成 tmux 窗口（默认 TTY 下原地接管）]' \
                         '--window-suffix=[并行窗口后缀（拼接为 <wiki>-<suffix>）]:suffix:' \
                         "${COMMON_OPTS[@]}" && ret=0
                     ;;
-                stop)
+                close|interrupt|stop)
                     _arguments \
                         '--window-suffix=[只匹配 <wiki>-<suffix> 窗口]:suffix:' \
                         '(--yes -y)'{--yes,-y}'[跳过确认]' \

@@ -133,6 +133,17 @@ def _common_flags() -> argparse.ArgumentParser:
     return common
 
 
+def _add_frontend_flags(parser, suffix_help: str) -> None:
+    parser.add_argument(
+        "--window-suffix",
+        default=None,
+        dest="window_suffix",
+        metavar="SUFFIX",
+        help=suffix_help,
+    )
+    parser.add_argument("--yes", "-y", action="store_true")
+
+
 def build_parser() -> argparse.ArgumentParser:
     common = _common_flags()
     parser = _EqualsStyleArgumentParser(
@@ -169,13 +180,13 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_status = sub.add_parser(
         "status",
-        help="一屏查看所有运行中的 wiki agent session（tmux 窗口实时枚举）",
+        help="查看 tmux 前端及客户端当前关联的 OpenCode session",
         parents=[common],
     )
     p_status.add_argument(
         "--tmux",
         action="store_true",
-        help="输出单行 ●N（运行中窗口数），存在 dead 窗口时后缀 ✗M；供 byobu 状态条集成",
+        help="只输出前端计数 ●N，存在 dead 窗口时后缀 ✗M；供 byobu 状态条集成",
     )
 
     # --name 不 required（rename 走 --old/--new）；其余子命令在 dispatch 时校验 args.name
@@ -239,7 +250,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     pw_enter = wiki_sub.add_parser(
         "enter",
-        help="启动 AI agent session（默认 opencode）；"
+        help="启动 OpenCode 前端（session 由 OpenCode 管理）；"
         "TTY 下原地接管当前窗口（改名 <wiki>-<suffix> + 打标，退出还原），"
         "非 TTY / --new-window 开成当前 tmux session 的窗口"
         "（tmux 外 → 恰一个可见 session 直接开入其中，否则兜底 llm_workspace + attach）",
@@ -257,23 +268,34 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         dest="window_suffix",
         metavar="SUFFIX",
-        help="并行 session 后缀：拼接为 <wiki>-<suffix>（缺省 main）；"
+        help="并行前端后缀：拼接为 <wiki>-<suffix>（缺省 main）；"
         "同名带标活窗复用跳转，不存在则启动",
     )
 
-    pw_stop = wiki_sub.add_parser(
-        "stop",
-        help="终止 wiki 的 agent session 窗口（kill-window；候选 >1 需 --window-suffix 消歧）",
+    pw_close = wiki_sub.add_parser(
+        "close",
+        help="关闭 wiki 的 tmux 前端（kill-window）；不调用 OpenCode interrupt/delete",
         parents=[common],
     )
-    pw_stop.add_argument(
-        "--window-suffix",
-        default=None,
-        dest="window_suffix",
-        metavar="SUFFIX",
-        help="只匹配 <wiki>-<suffix> 窗口（缺省 = 所有该 wiki 的带标窗口）",
+    _add_frontend_flags(
+        pw_close, "只匹配 <wiki>-<suffix> 窗口（缺省 = 所有该 wiki 的带标窗口）"
     )
-    pw_stop.add_argument("--yes", "-y", action="store_true")
+
+    pw_interrupt = wiki_sub.add_parser(
+        "interrupt",
+        help="中断客户端当前聚焦 OpenCode session 的执行；保留窗口和 session",
+        parents=[common],
+    )
+    _add_frontend_flags(pw_interrupt, "只匹配 <wiki>-<suffix> 窗口；多个候选时必须消歧")
+
+    pw_stop = wiki_sub.add_parser(
+        "stop",
+        help="close 的兼容别名：只关闭 tmux 前端，不中断 OpenCode session",
+        parents=[common],
+    )
+    _add_frontend_flags(
+        pw_stop, "只匹配 <wiki>-<suffix> 窗口（缺省 = 所有该 wiki 的带标窗口）"
+    )
 
     # ---- 内容层子命令（命令表面 SSOT = 本 argparse 树；write / external 子树
     # 的 flag SSOT 在各自 build_subparsers）----
@@ -687,17 +709,27 @@ def main(argv=None) -> int:
                     window_suffix=args.window_suffix,
                     new_window=args.new_window,
                 )
-            elif wa == "stop":
-                from llmw.wiki.manager import stop as wiki_stop
+            elif wa in ("close", "stop"):
+                from llmw.wiki.manager import close as wiki_close
 
-                return wiki_stop(
+                return wiki_close(
+                    args.name,
+                    window_suffix=args.window_suffix,
+                    yes=args.yes,
+                )
+            elif wa == "interrupt":
+                from llmw.wiki.manager import interrupt as wiki_interrupt
+
+                return wiki_interrupt(
+                    ws_root,
                     args.name,
                     window_suffix=args.window_suffix,
                     yes=args.yes,
                 )
             else:
                 print(
-                    "[llmw] wiki 子命令需要 ACTION (add/remove/rename/show/config/enter/stop)",
+                    "[llmw] wiki 子命令需要 ACTION "
+                    "(add/remove/rename/show/config/enter/close/interrupt)",
                     file=sys.stderr,
                 )
                 return 1

@@ -29,7 +29,9 @@ DEAD_FLAG = "1"
 OPTION_ON = "1"
 
 # 窗口标签名：设置与撤除共用同一份，新增 tag 忘撤 = 标签残留
-_WINDOW_TAGS = ("@llmw_wiki", "@llmw_started", "@llmw_backend", "@llmw_wiki_root")
+_WINDOW_META_TAGS = ("@llmw_wiki", "@llmw_started", "@llmw_backend", "@llmw_wiki_root")
+_CLIENT_REPORT_TAG = "@llmw_opencode_client"
+_WINDOW_TAGS = (*_WINDOW_META_TAGS, _CLIENT_REPORT_TAG)
 
 # 最近一次失败命令的 stderr（单线程 CLI）——供异常消息带真实报错
 _LAST_STDERR = ""
@@ -44,7 +46,8 @@ _OSC_RE = re.compile(r"\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)")
 _LIST_FORMAT = (
     "#{session_name}\t#{window_id}\t#{window_name}\t#{window_activity}\t"
     "#{pane_dead}\t#{pane_dead_time}\t#{@llmw_wiki}\t#{@llmw_started}\t"
-    "#{@llmw_backend}\t#{pane_current_command}\t#{@llmw_wiki_root}"
+    "#{@llmw_backend}\t#{pane_current_command}\t#{@llmw_wiki_root}\t"
+    "#{@llmw_opencode_client}"
 )
 
 
@@ -63,6 +66,7 @@ class WindowRow(NamedTuple):
     pcmd: str
     # 旧版 CLI 开的窗口无 @llmw_wiki_root → 空；status_orphan 对空值不自动清理
     wiki_root: str = ""
+    opencode_client: str = ""
 
 
 class SpawnSpec(NamedTuple):
@@ -247,10 +251,22 @@ def rename_window(window_id: str, new_name: str) -> bool:
     return _run(["rename-window", "-t", window_id, new_name]).returncode == 0
 
 
+def _clear_client_report(window_id: str) -> None:
+    args = ["set-option", "-w", "-u", "-t", window_id, _CLIENT_REPORT_TAG]
+    if _run(args).returncode != 0:
+        raise ByobuCommandFailed(
+            f"清理 OpenCode 客户端报告失败 (window={window_id})",
+            hint="旧 session 关联可能残留；可手动 byobu-tmux set-option -w -u -t "
+            f"{window_id} {_CLIENT_REPORT_TAG} 后重试"
+            + (f"（tmux: {_LAST_STDERR}）" if _LAST_STDERR else ""),
+        )
+
+
 def tag_window(window_id: str, wiki: str, backend: str, wiki_root: str) -> None:
     """新开 / 接管窗口打标；@llmw_started = 起算时刻（复用不刷新）。"""
+    _clear_client_report(window_id)
     values = (wiki, str(int(time.time())), backend, wiki_root)
-    for opt, val in zip(_WINDOW_TAGS, values):
+    for opt, val in zip(_WINDOW_META_TAGS, values):
         if _run(["set-option", "-w", "-t", window_id, opt, val]).returncode != 0:
             raise ByobuCommandFailed(
                 f"窗口打标失败 (window={window_id}, wiki={wiki})",
@@ -336,17 +352,6 @@ def kill_window(window_id: str) -> bool:
     return _run(["kill-window", "-t", window_id]).returncode == 0
 
 
-def capture_pane_tail(window_id: str, lines: int = 15) -> str:
-    """捕获 pane 尾部文本（STATE 判定用）；失败 → 空串。
-
-    -J 必须带：窄 pane 下 TUI hint 被硬折行拆开会让子串匹配失效。
-    """
-    p = _run(["capture-pane", "-p", "-J", "-t", window_id, "-S", f"-{lines}"])
-    if p.returncode != 0:
-        return ""
-    return p.stdout
-
-
 def attach_session(session: str) -> bool:
     """TTY 下 attach（阻塞至 detach）；不走 _run 捕获（交互客户端，捕获会与 TUI 冲突）。"""
     return subprocess.run([_BYOBU_BIN, "attach-session", "-t", session]).returncode == 0
@@ -390,13 +395,13 @@ def reuse_or_collect(
     # 复用会吞掉"切换 agent"的意图；不自动开同名第二窗口（唯一性不变量）
     raise WindowBackendMismatch(
         f"窗口 '{window_name}' 正在运行其他 backend 的 agent",
-        hint="先 `llmw wiki --name=<wiki> stop` 收掉旧 session，"
-        "或用 `--window-suffix=SUFFIX` 另开一个并行 session",
+        hint="先 `llmw wiki --name=<wiki> close` 收掉旧前端，"
+        "或用 `--window-suffix=SUFFIX` 另开一个并行前端",
     )
 
 
 def spawn_window(spec: SpawnSpec) -> Tuple[bool, str, bool]:
-    """开 agent 窗口或复用带标同名窗口；返回 (created, window_id, collected)。
+    """开前端窗口或复用带标同名窗口；返回 (created, window_id, collected)。
 
     collected=True = 新建前收掉了同名 dead 残留（供调用方打印）。
     """
