@@ -10,6 +10,7 @@ from urllib.parse import quote, urlencode
 
 WIKI_MARKER = "wiki_metadata.toml"
 METADATA_KEY = "llmw"
+HUB_ROLE = "wiki-hub"
 SyncMode = Literal["preview", "apply"]
 
 
@@ -74,6 +75,9 @@ def cleanup_after_move(session):
 
 
 def update_for(session):
+    managed = managed_metadata(session)
+    if managed and managed.get("role") == HUB_ROLE:
+        return None
     wiki = find_wiki(session.get("location", {}).get("directory"))
     if not wiki:
         return cleanup_after_move(session)

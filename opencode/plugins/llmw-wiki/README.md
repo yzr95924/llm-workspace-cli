@@ -1,6 +1,6 @@
 # llmw-wiki
 
-OpenCode V2 插件包：server 插件维护 wiki session 标题，TUI 插件报告客户端当前关联的 session。
+OpenCode V2 插件包：server 插件维护 wiki session 标题并提供 Wiki Hub，TUI 插件报告客户端当前关联的 session。
 
 在 OpenCode 原生 `/sessions` 的全部项目视图中，wiki session 与普通项目 session 可以直接区分；
 非 wiki session 的标题和 metadata 不会被修改。
@@ -14,7 +14,24 @@ OpenCode V2 插件包：server 插件维护 wiki session 标题，TUI 插件报�
 - 事件流重连后只预览遗漏，不自动改写；存量回写必须显式执行 `llmw-wiki-sync --apply`。
 - `metadata.llmw` 保存 `wiki`、`wikiRoot`、`prefix`，用于识别归属和移除旧前缀；其他 metadata 字段保留。
 
-插件启动和重连不会修改存量 session，避免加载插件时未经确认批量改标题。
+除确保 Hub 及其 session 级 instruction 外，插件启动和重连不会修改其他存量 session，避免加载插件时未经确认批量改标题。
+
+## Wiki Hub
+
+- 在 llmw workspace 的 location 加载时，按 workspace 规范化路径派生固定 session ID，确保一个
+  `Wiki Hub — <workspace目录名>` session，目录固定为 workspace 根；同 ID 已存在时先校验归属，不接管其他 session。
+- `metadata.llmw` 保存 `role="wiki-hub"` 和 `workspaceRoot`；现有标题同步和 `llmw-wiki-sync` 都跳过 Hub。
+- 专用提示词通过 session instruction entry `llmw-wiki-hub` 注入，只附着到 Hub；重载时内容不变则不重复写入。
+- `llmw_wiki_list` 复用 `llmw list --json` 读取注册表；`llmw_wiki_prepare` 复用 `llmw wiki show --json` 校验路径。
+- 准备目标 session 时，没有可用会话才新建；只有一个时返回该会话；多个时返回最近的根目录、未归档会话供选择。
+  明确 `createNew` 时直接新建，指定 `sessionID` 时只校验并返回，不自动发送 prompt。
+- 两个工具只在 Hub 可见和可调用；插件执行时再次校验 session、metadata 和 workspace 目录。
+- 官方 OpenCode Mobile 会把 Hub 回复里的 sessionID 渲染成可点击的会话引用，点击即进入目标会话；也可以在
+  Sessions 中按标题打开。不依赖 deep link、自动切换或任务代理。
+
+插件依赖 OpenCode server 的 `PATH` 能找到 `llmw`。首次使用前需加载一次 workspace 内的 location（例如运行
+`wiki enter` 或在 Mobile 打开已有 wiki session）；仅启动 server 不会提前创建 Hub。用户删除 Hub 后，下一次
+插件重载会重新创建。
 
 ## TUI 客户端报告
 
@@ -54,7 +71,7 @@ llmw-wiki-sync --apply
 ```
 
 `install.sh` 将本目录链接到 OpenCode 全局插件目录，并生成 `~/.local/bin/llmw-wiki-sync`。
-`uninstall.sh` 只删除指向本仓的 symlink 和生成的命令，不回滚已经修改过的标题。
+`uninstall.sh` 只删除指向本仓的 symlink 和生成的命令，不回滚已经修改过的标题，也不删除 Hub 或 wiki session。
 
 ## 当前边界
 

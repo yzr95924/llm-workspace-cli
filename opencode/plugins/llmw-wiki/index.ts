@@ -1,6 +1,13 @@
 import { existsSync } from "node:fs"
 import { basename, dirname, join, resolve } from "node:path"
 import { setTimeout as delay } from "node:timers/promises"
+import { isWikiHub, setupWikiHub } from "./hub.ts"
+import type {
+  JsonRecord,
+  PluginContext as PluginContextBase,
+  SessionRecord,
+  SessionUpdate,
+} from "./plugin-context.ts"
 
 const ID = "llmw-wiki"
 const WIKI_MARKER = "wiki_metadata.toml"
@@ -8,25 +15,12 @@ const METADATA_KEY = "llmw"
 const RESYNC_DELAY_MS = 1000
 const EVENT_TYPES = ["session.created", "session.renamed", "session.moved"]
 
-type JsonRecord = Record<string, unknown>
 type SyncMode = "preview" | "apply"
 
 type WikiInfo = {
   name: string
   root: string
   prefix: string
-}
-
-type SessionRecord = {
-  id: string
-  title?: string | null
-  location?: { directory?: string } | null
-  metadata?: unknown
-}
-
-type SessionUpdate = {
-  title?: string
-  metadata?: JsonRecord
 }
 
 type SyncChange = {
@@ -49,15 +43,7 @@ export type SyncResult = {
   errors: SyncError[]
 }
 
-type PluginContext = {
-  session: {
-    get(input: { sessionID: string }): Promise<SessionRecord>
-    update(input: { sessionID: string } & SessionUpdate): Promise<void>
-    list(input?: { cursor?: string; limit?: number }): Promise<{
-      data: SessionRecord[]
-      cursor?: { next?: string | null }
-    }>
-  }
+type PluginContext = PluginContextBase & {
   event: {
     subscribe(options?: {
       types?: string[]
@@ -138,6 +124,9 @@ function metadataNeedsUpdate(current: unknown, desired: JsonRecord): boolean {
 }
 
 export function wikiUpdateFor(session: SessionRecord): (SessionUpdate & { wiki: WikiInfo }) | null {
+  if (isWikiHub(session)) {
+    return null
+  }
   const wiki = findWiki(session.location?.directory)
   if (!wiki) {
     return null
@@ -155,6 +144,9 @@ export function wikiUpdateFor(session: SessionRecord): (SessionUpdate & { wiki: 
 }
 
 export function cleanupAfterMove(session: SessionRecord): SessionUpdate | null {
+  if (isWikiHub(session)) {
+    return null
+  }
   const managed = managedMetadata(session)
   if (!managed || !isRecord(session.metadata)) {
     return null
@@ -317,9 +309,16 @@ export default {
     ).catch((error) => {
       console.error(`[llmw-wiki] event loop stopped: ${String(error)}`)
     })
+    let disposeHub = async () => {}
+    try {
+      const hub = await setupWikiHub(ctx)
+      disposeHub = hub.dispose
+    } catch (error) {
+      console.error(`[llmw-wiki] Hub registration failed: ${String(error)}`)
+    }
     return async () => {
       controller.abort()
-      await Promise.allSettled([events])
+      await Promise.all([events, disposeHub()])
     }
   },
 }

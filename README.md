@@ -98,6 +98,17 @@ tabs 按 wiki 目录分开，新建 session 回到 wiki 根；尚未保存 `/ses
 `/sessions` 里选择过“全部项目”，该持久化偏好优先，需要按 `Ctrl+A` 切回当前目录。这是工作流作用域，
 不是硬隔离；`/open`、精确 sessionID 仍可访问外部 session。
 
+在 llmw workspace 的 location 首次加载时，server 插件还会确保一个 `Wiki Hub — <workspace目录名>` session，
+目录固定为 workspace 根。Hub 使用固定 session ID 和 `metadata.llmw.role="wiki-hub"`，专用提示词只注入该
+session；插件重载不会重复创建。这是“CLI 不自动创建 session”原则的例外，wiki 目标 session 仍在用户明确
+要求后按需准备。
+
+Hub 提供 `llmw_wiki_list` 和 `llmw_wiki_prepare` 两个工具，分别读取 wiki 注册表和准备目标 session；不会向
+目标 session 发送任务。官方 OpenCode Mobile 不依赖 deep link 或自动切换：Hub 返回准确的标题和 sessionID，
+Mobile 把回复里的 sessionID 渲染成可点击的会话引用，点击即进入目标会话，也可在 Sessions 中按标题打开。
+首次使用前需加载一次 workspace 内的 location（例如运行一次 `wiki enter` 或在 Mobile 打开已有 wiki session）；
+仅启动 OpenCode server 不会提前创建 Hub。
+
 `llmw-wiki` 包含 server 插件与 TUI 插件：
 
 - server 插件给来源于 llmw wiki 的 session 标题加 `[wiki名]` 前缀（前缀后带一个空格），并维护
