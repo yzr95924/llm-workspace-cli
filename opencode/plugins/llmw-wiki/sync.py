@@ -153,12 +153,15 @@ def sync(mode: SyncMode):
         result["checked"] += 1
         session_id = snapshot["id"]
         try:
-            session = (
-                api("get", f"/api/session/{quote(session_id, safe='')}")["data"]
-                if mode == "apply"
-                else snapshot
-            )
+            # The list snapshot has everything plan_for needs; only apply
+            # re-reads the record right before writing.
+            session = snapshot
             plan = plan_for(session)
+            if plan and mode == "apply":
+                session = api("get", f"/api/session/{quote(session_id, safe='')}")[
+                    "data"
+                ]
+                plan = plan_for(session)
             if not plan:
                 continue
             changes = {key: value for key, value in plan.items() if key != "wiki"}
