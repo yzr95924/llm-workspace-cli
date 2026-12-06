@@ -1,4 +1,4 @@
-"""wiki 级业务: add / remove / rename / show / config / close / interrupt"""
+"""wiki 级业务: add / remove / rename / show / config"""
 
 import errno
 import json
@@ -6,7 +6,7 @@ import shutil
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Dict, List, NamedTuple, Optional, Tuple
 
 from llmw import WIKI_FORMAT_VERSION
 from llmw.toml_io import TOMLDecodeError
@@ -14,42 +14,21 @@ from llmw.content import skeleton_sync
 from llmw.content.render import setup_date as render_setup_date
 from llmw.errors import (
     BackupFailed,
-    ByobuCommandFailed,
-    ByobuNotFound,
-    ConfirmationRequired,
     InvalidConfigKey,
     InvalidWikiName,
     MissingRequiredFlag,
-    MultipleMatchingWindows,
-    NoMatchingWindow,
     PurgeRequiresConfirmation,
     RenameRequiresConfirmation,
     SchemaVersionUnsupported,
-    SessionNotReported,
-    SessionOutsideWiki,
     WikiDirMissing,
     WikiExists,
     WikiMetadataCorrupt,
-    WikiNotFound,
-    WikiSessionActive,
 )
 from llmw.fsutil import atomic_write, now_iso8601, sha256_file
-from llmw.wiki import byobu, init_wiki, opencode
+from llmw.wiki import frontend, init_wiki, registry
 from llmw.wiki import store as wiki_store
-from llmw.wiki.confirm import prompt_yes_no
 from llmw.workspace import store as ws_store
 from llmw.workspace.gitignore import ensure_workspace_gitignore
-
-
-def resolve_wiki_path(workspace_root: Path, name: str) -> Path:
-    """查注册表 → wiki 绝对路径；未注册 → WikiNotFound（各命令共用唯一实现）。"""
-    ws = ws_store.load(workspace_root)
-    if name not in ws.wikis:
-        raise WikiNotFound(
-            f"wiki '{name}' 不在当前 workspace 中",
-            hint="运行 `llmw list` 查看已注册 wiki",
-        )
-    return workspace_root / ws.wikis[name].path
 
 
 def _print_git_hint(wiki_dir: Path) -> None:
@@ -76,34 +55,34 @@ def _tags_submenu(cur_tags: List[str]) -> List[str]:
     while True:
         print(f"  tags [当前: {cur_tags}]: <a 添加 / r 移除 / s 替换 / d 完成>")
         try:
-            op = input("    操作: ").strip().lower()
+            action = input("    操作: ").strip().lower()
         except (EOFError, KeyboardInterrupt):
             break
-        if op == "a":
-            t = input("    新 tag: ").strip()
-            if t:
-                wiki_store.validate_tag(t)
-                if t not in cur_tags:
-                    cur_tags.append(t)
-        elif op == "r":
+        if action == "a":
+            tag = input("    新 tag: ").strip()
+            if tag:
+                wiki_store.validate_tag(tag)
+                if tag not in cur_tags:
+                    cur_tags.append(tag)
+        elif action == "r":
             if not cur_tags:
                 print("    (空)")
                 continue
-            for i, t in enumerate(cur_tags):
-                print(f"      {i + 1}. {t}")
+            for number, tag in enumerate(cur_tags, 1):
+                print(f"      {number}. {tag}")
             try:
-                idx = int(input("    移除编号: ").strip()) - 1
-                if 0 <= idx < len(cur_tags):
-                    cur_tags.pop(idx)
+                index = int(input("    移除编号: ").strip()) - 1
+                if 0 <= index < len(cur_tags):
+                    cur_tags.pop(index)
             except (ValueError, EOFError, KeyboardInterrupt):
                 pass
-        elif op == "s":
-            t = input("    全部 tags (逗号分隔): ").strip()
-            new_tags = [x.strip() for x in t.split(",") if x.strip()]
-            for x in new_tags:
-                wiki_store.validate_tag(x)
+        elif action == "s":
+            entered = input("    全部 tags (逗号分隔): ").strip()
+            new_tags = [item.strip() for item in entered.split(",") if item.strip()]
+            for tag in new_tags:
+                wiki_store.validate_tag(tag)
             cur_tags = new_tags
-        elif op == "d":
+        elif action == "d":
             break
     return cur_tags
 
@@ -111,25 +90,50 @@ def _tags_submenu(cur_tags: List[str]) -> List[str]:
 def _interactive_fill_metadata(wiki_dir, meta):
     """交互填充 display_name / description / tags。"""
 
-    def ask(label, cur):
-        suffix = " [当前: <未设置>]" if not cur else f" [当前: {cur!r}]"
-        try:
-            v = input(f"  {label}{suffix}: ").strip()
-        except (EOFError, KeyboardInterrupt):
-            raise
-        return v
+    def ask(label, current):
+        suffix = " [当前: <未设置>]" if not current else f" [当前: {current!r}]"
+        return input(f"  {label}{suffix}: ").strip()
 
-    v = ask("display_name", meta.display_name)
-    if v:
-        meta.display_name = v
-    v = ask("description", meta.description)
-    if v:
-        meta.description = v
+    answer = ask("display_name", meta.display_name)
+    if answer:
+        meta.display_name = answer
+    answer = ask("description", meta.description)
+    if answer:
+        meta.description = answer
     meta.tags = _tags_submenu(list(meta.tags))
 
     meta.bump()
     wiki_store.save(wiki_dir, meta)
     print("[llmw] metadata 已写入 wiki_metadata.toml", file=sys.stdout)
+
+
+def _require_metadata_flags(
+    display_name: Optional[str], description: Optional[str], tags: Optional[List[str]]
+) -> None:
+    """非 TTY 下 add 没有交互可问，metadata flag 必须带齐。"""
+    missing = []
+    if display_name is None:
+        missing.append("--display-name")
+    if description is None:
+        missing.append("--description")
+    if not tags:
+        missing.append("--tag")
+    if missing:
+        raise MissingRequiredFlag(
+            f"非 TTY 下 add 缺 metadata flag: {', '.join(missing)}",
+            hint="补齐 flag 重试，或在 TTY 下用交互模式",
+        )
+
+
+def _apply_metadata_flags(wiki_dir, meta, display_name, description, tags) -> None:
+    if display_name is not None:
+        meta.display_name = display_name
+    if description is not None:
+        meta.description = description
+    if tags:
+        meta.tags = tags
+    meta.bump()
+    wiki_store.save(wiki_dir, meta)
 
 
 def add(
@@ -153,19 +157,9 @@ def add(
 
     init_wiki.check_not_initialized(wiki_dir)
 
-    if not sys.stdin.isatty():
-        missing = []
-        if display_name is None:
-            missing.append("--display-name")
-        if description is None:
-            missing.append("--description")
-        if not tags:
-            missing.append("--tag")
-        if missing:
-            raise MissingRequiredFlag(
-                f"非 TTY 下 add 缺 metadata flag: {', '.join(missing)}",
-                hint="补齐 flag 重试，或在 TTY 下用交互模式",
-            )
+    interactive = sys.stdin.isatty()
+    if not interactive:
+        _require_metadata_flags(display_name, description, tags)
 
     if topic is None:
         topic = name
@@ -187,21 +181,14 @@ def add(
     )
     meta.agents_md_sha256 = sha256_file(wiki_dir / "AGENTS.md") or ""
 
-    if sys.stdin.isatty():
+    if interactive:
         try:
             _interactive_fill_metadata(wiki_dir, meta)
         except (EOFError, KeyboardInterrupt):
             print("\n[llmw] 跳过剩余 metadata", file=sys.stderr)
         meta = wiki_store.load(wiki_dir)
     else:
-        if display_name is not None:
-            meta.display_name = display_name
-        if description is not None:
-            meta.description = description
-        if tags:
-            meta.tags = tags
-        meta.bump()
-        wiki_store.save(wiki_dir, meta)
+        _apply_metadata_flags(wiki_dir, meta, display_name, description, tags)
 
     ws.wikis[name] = ws_store.WikiEntry(
         path=name,
@@ -251,7 +238,7 @@ def _purge_with_backup(
         raise BackupFailed(
             f"无法创建备份目录 {trash_root}: {e}",
             hint="检查 workspace 目录权限",
-        )
+        ) from e
 
     if backup_path.exists():
         # 同一秒内两次 purge 才可能撞上;极少但要给清晰错误
@@ -267,7 +254,7 @@ def _purge_with_backup(
         raise BackupFailed(
             f"备份移动失败: {wiki_path} → {backup_path}: {e}",
             hint="检查磁盘空间 + 权限; --no-backup 跳过备份直接删",
-        )
+        ) from e
 
     print(f"[llmw] 备份: {backup_path}", file=sys.stdout)
 
@@ -280,10 +267,7 @@ def remove(
     no_backup: bool = False,
 ) -> None:
     ws = ws_store.load(workspace_root)
-    if name not in ws.wikis:
-        raise WikiNotFound(f"wiki '{name}' 不在当前 workspace 中")
-
-    wiki_path = resolve_wiki_path(workspace_root, name)
+    wiki_path = workspace_root / registry.require_registered(ws, name).path
 
     if purge and not yes:
         if not sys.stdin.isatty():
@@ -292,15 +276,15 @@ def remove(
                 hint="加 --yes 或在 TTY 下手动确认",
             )
         try:
-            ans = (
+            answer = (
                 input(f"将删除 {wiki_path} 子目录及所有内容，确认？[y/N]: ")
                 .strip()
                 .lower()
             )
         except (EOFError, KeyboardInterrupt):
             print()
-            ans = "n"
-        if ans not in ("y", "yes"):
+            answer = "n"
+        if answer not in ("y", "yes"):
             print("[llmw] 取消")
             return
 
@@ -314,150 +298,17 @@ def remove(
     print(f"[llmw] wiki '{name}' 已取消注册{suffix}", file=sys.stdout)
 
 
-def _matching_windows(name: str, window_suffix: Optional[str]) -> List[byobu.WindowRow]:
-    if not byobu.byobu_available():
-        raise ByobuNotFound(
-            "byobu-tmux 不在 PATH",
-            hint="安装 byobu（如 apt install byobu / brew install byobu）",
-        )
-    window_name = byobu.window_name_for(name, window_suffix) if window_suffix else None
-    candidates = [
-        r
-        for r in byobu.list_windows()
-        if r.wiki == name and (window_name is None or r.window_name == window_name)
-    ]
-    if not candidates:
-        raise NoMatchingWindow(
-            f"wiki '{name}' 没有匹配的前端窗口",
-            hint="运行 `llmw status` 查看所有前端",
-        )
-    if len(candidates) > 1:
-        listing = "\n".join(
-            f"  {r.window_name}  (tmux session {r.session}, {r.window_id})"
-            for r in candidates
-        )
-        raise MultipleMatchingWindows(
-            f"wiki '{name}' 有 {len(candidates)} 个匹配的前端窗口：\n{listing}",
-            hint="加 --window-suffix=SUFFIX 指定目标窗口（如 --window-suffix=ingest）",
-        )
-    return candidates
+class _Renamed(NamedTuple):
+    """rename 前的 name / topic / AGENTS.md 指纹，回滚时据此恢复。"""
 
-
-def _confirm_action(prompt: str, non_tty_message: str) -> bool:
-    if not sys.stdin.isatty():
-        raise ConfirmationRequired(
-            non_tty_message,
-            hint="加 --yes 或在 TTY 下手动确认",
-        )
-    return prompt_yes_no(prompt)
-
-
-def close(
-    name: str,
-    window_suffix: Optional[str] = None,
-    yes: bool = False,
-) -> int:
-    row = _matching_windows(name, window_suffix)[0]
-    wid, wname, session = row.window_id, row.window_name, row.session
-    dead = row.dead == byobu.DEAD_FLAG
-
-    status_desc = "清理已退出残留" if dead else "关闭客户端"
-    prompt = (
-        f"将关闭前端窗口 '{wname}'（wiki '{name}'，{status_desc}），"
-        "不调用 OpenCode interrupt/delete，确认？[y/N]: "
-    )
-    if not yes and not _confirm_action(prompt, "非 TTY 下 close 需要 --yes 确认"):
-        print("[llmw] 取消")
-        return 0
-    if not byobu.kill_window(wid):
-        raise ByobuCommandFailed(
-            f"kill-window 失败 (window={wid})",
-            hint="窗口可能已被外部关闭；运行 `llmw status` 确认",
-        )
-    suffix_note = "（已退出残留）" if dead else ""
-    print(
-        f"[llmw] ✓ 已关闭前端窗口 '{wname}' (tmux session '{session}'){suffix_note}；"
-        "未调用 OpenCode interrupt/delete",
-        file=sys.stdout,
-    )
-    return 0
-
-
-def _current_session_id(row: byobu.WindowRow) -> str:
-    if row.dead == byobu.DEAD_FLAG:
-        raise SessionNotReported(
-            "前端窗口已退出，没有可中断的当前 session",
-            hint="运行 `llmw status` 确认前端状态",
-        )
-    try:
-        report = opencode.parse_client_report(row.opencode_client)
-    except (ValueError, KeyError, TypeError) as e:
-        raise SessionNotReported(
-            "当前 session 报告无效",
-            hint="确认 llmw-wiki TUI 插件已加载，并重新打开前端",
-        ) from e
-    if not report or not report["current"]:
-        raise SessionNotReported(
-            "客户端尚未上报当前 OpenCode session",
-            hint="确认当前 TUI 路由为 session，并已加载 llmw-wiki TUI 插件",
-        )
-    return report["current"]
-
-
-def _interrupt_target(expected_root: Path, name: str, row: byobu.WindowRow):
-    session_id = _current_session_id(row)
-    session = opencode.get_session(session_id)
-    session_root = opencode.session_wiki_root(session)
-    if session_root != expected_root:
-        directory = opencode.sanitize_terminal_text(
-            session.get("location", {}).get("directory", "")
-        )
-        raise SessionOutsideWiki(
-            f"当前 session 目录为 {directory}，不属于 wiki '{name}'",
-            hint="在 OpenCode 中切回目标 wiki 的 session，或使用 OpenCode 原生 interrupt",
-        )
-    return session_id, session
-
-
-def interrupt(
-    workspace_root: Path,
-    name: str,
-    window_suffix: Optional[str] = None,
-    yes: bool = False,
-) -> int:
-    expected_root = resolve_wiki_path(workspace_root, name).resolve()
-    row = _matching_windows(name, window_suffix)[0]
-    session_id, session = _interrupt_target(expected_root, name, row)
-    display_title = (
-        opencode.sanitize_terminal_text(session.get("title") or "") or "(untitled)"
-    )
-    prompt = (
-        f"将中断 wiki '{name}' 前端 '{row.window_name}' 的当前 session：\n"
-        f"  title: {display_title}\n"
-        f"  sessionID: {session_id}\n"
-        "只中断当前执行，保留窗口和 session，确认？[y/N]: "
-    )
-    if not yes and not _confirm_action(prompt, "非 TTY 下 interrupt 需要 --yes 确认"):
-        print("[llmw] 取消")
-        return 0
-    if not opencode.interrupt(session_id):
-        print(
-            f"[llmw] session '{session_id}' 当前没有正在执行的任务",
-            file=sys.stdout,
-        )
-        return 0
-    print(
-        f"[llmw] ✓ 已中断 OpenCode session '{session_id}'；前端窗口保留",
-        file=sys.stdout,
-    )
-    return 0
+    name: str
+    topic: str
+    agents_md_sha256: str
 
 
 def _rollback_rename(
     meta: "wiki_store.WikiMetadata",
-    old: str,
-    old_topic: str,
-    old_sha256: str,
+    before: _Renamed,
     plan: skeleton_sync.SkeletonSyncPlan,
     wiki_dir: Path,
 ) -> None:
@@ -473,9 +324,9 @@ def _rollback_rename(
                 f"[llmw] warning: 回滚 {rel} 失败: {rollback_err}; 请手动检查",
                 file=sys.stderr,
             )
-    meta.name = old
-    meta.topic = old_topic
-    meta.agents_md_sha256 = old_sha256
+    meta.name = before.name
+    meta.topic = before.topic
+    meta.agents_md_sha256 = before.agents_md_sha256
     try:
         wiki_store.save(wiki_dir, meta)
     except OSError as rollback_err:
@@ -486,21 +337,39 @@ def _rollback_rename(
         )
 
 
-def _ensure_no_active_windows(old: str) -> None:
-    """rename 预检硬阻断：tmux 窗口带 @llmw_wiki 标，rename 后标签失联（close/status
-    定位不到），且窗内 agent 持旧 cwd 会往 registry 不再认识的路径持续写入。"""
-    if not byobu.byobu_available():
-        return
-    active = [r for r in byobu.list_windows() if r.wiki == old]
-    if not active:
-        return
-    listing = "\n".join(
-        f"  {r.window_name}  (session {r.session}, {r.window_id})" for r in active
-    )
-    raise WikiSessionActive(
-        f"wiki '{old}' 有 {len(active)} 个前端窗口（含已退出残留）:\n{listing}",
-        hint=f"先运行 `llmw wiki --name={old} close`（多窗口用 --window-suffix 消歧）再 rename",
-    )
+def _check_rename(
+    workspace_root: Path, old: str, new: str
+) -> Tuple[object, Path, Path]:
+    """rename 预检：名字、注册表、磁盘；通过后返回 (ws, 旧路径, 新路径)。"""
+    wiki_store.validate_name(new)
+    if old == new:
+        raise InvalidWikiName(
+            f"--old 与 --new 均为 '{old}', 无变更",
+            hint="提供不同的 new 名",
+        )
+
+    ws = ws_store.load(workspace_root)
+    old_path = workspace_root / registry.require_registered(ws, old).path
+    if new in ws.wikis:
+        raise WikiExists(f"wiki '{new}' 已存在")
+
+    new_path = workspace_root / new
+    if new_path.exists():
+        # 防 registry 与 fs 不一致 (残留空目录 / 手工 mkdir)
+        raise WikiExists(
+            f"目标路径已存在: {new_path}",
+            hint="清理后重试, 或选别的 new 名",
+        )
+    if (
+        not old_path.is_dir()
+        or not (old_path / wiki_store.WIKI_METADATA_FILENAME).is_file()
+    ):
+        # registry 有登记但磁盘目录不完整 (被手动移走 / 删除 / 残缺)
+        raise WikiDirMissing(
+            f"wiki 目录或 wiki_metadata.toml 缺失: {old_path}",
+            hint=f"registry 仍登记 '{old}', 但磁盘目录不完整; 检查是否被手动移走",
+        )
+    return ws, old_path, new_path
 
 
 def _plan_skeleton_sync(
@@ -516,6 +385,40 @@ def _plan_skeleton_sync(
             hint="定制纪律先搬 MEMORY/, 或加 --yes 确认覆盖后重跑（已 commit 的手改可从 git 找回）",
         )
     return plan
+
+
+def _save_renamed_metadata(
+    old_path: Path, meta: "wiki_store.WikiMetadata", old: str, new: str, plan
+) -> bool:
+    """Phase 1：metadata 先改名，返回 topic 是否随 name 同步。
+
+    wiki_store.save 走 atomic_write (tmp + rename), 失败不留半成品 → old_path 完全不动。
+    目录名此刻仍为 old, 与 metadata.name=new 短暂不一致, Phase 3 原子 rename 后即对齐。
+    """
+    topic_changed = meta.topic == old
+    meta.name = new
+    if topic_changed:
+        meta.topic = new
+        if plan.agents_new_digest:
+            meta.agents_md_sha256 = plan.agents_new_digest
+    meta.bump()
+    wiki_store.save(old_path, meta)
+    return topic_changed
+
+
+def _write_skeleton(plan: skeleton_sync.SkeletonSyncPlan, old_path: Path) -> None:
+    """Phase 2：骨架字节写入仍叫 old 的目录，Phase 3 目录 rename 一并带走。"""
+    for rel, text in plan.writes.items():
+        atomic_write(old_path / rel, text)
+
+
+def _commit_registry(
+    workspace_root: Path, ws, old: str, new: str, created_at: str
+) -> None:
+    """Phase 4：workspace.toml 登记 new、移除 old。"""
+    ws.wikis[new] = ws_store.WikiEntry(path=new, created_at=created_at)
+    del ws.wikis[old]
+    ws_store.save(workspace_root, ws)
 
 
 def _report_rename(
@@ -566,65 +469,21 @@ def rename(
     Raises: InvalidWikiName / WikiNotFound / WikiExists / WikiDirMissing / WikiSessionActive /
     RenameRequiresConfirmation / SchemaVersionUnsupported / OSError。
     """
-    wiki_store.validate_name(new)
-    if old == new:
-        raise InvalidWikiName(
-            f"--old 与 --new 均为 '{old}', 无变更",
-            hint="提供不同的 new 名",
-        )
-
-    ws = ws_store.load(workspace_root)
-    if old not in ws.wikis:
-        raise WikiNotFound(
-            f"wiki '{old}' 不在当前 workspace 中",
-            hint="运行 `llmw list` 查看已注册 wiki",
-        )
-    if new in ws.wikis:
-        raise WikiExists(f"wiki '{new}' 已存在")
-
-    old_path = resolve_wiki_path(workspace_root, old)
-    new_path = workspace_root / new
-    if new_path.exists():
-        # 防 registry 与 fs 不一致 (残留空目录 / 手工 mkdir)
-        raise WikiExists(
-            f"目标路径已存在: {new_path}",
-            hint="清理后重试, 或选别的 new 名",
-        )
-    if not old_path.is_dir() or not (old_path / "wiki_metadata.toml").is_file():
-        # registry 有登记但磁盘目录不完整 (被手动移走 / 删除 / 残缺)
-        raise WikiDirMissing(
-            f"wiki 目录或 wiki_metadata.toml 缺失: {old_path}",
-            hint=f"registry 仍登记 '{old}', 但磁盘目录不完整; 检查是否被手动移走",
-        )
-
-    _ensure_no_active_windows(old)
+    ws, old_path, new_path = _check_rename(workspace_root, old, new)
+    frontend.ensure_no_active_windows(old)
 
     # created_at 跨 rename 保留,维持时间锚点
     created_at = ws.wikis[old].created_at
 
-    # topic_changed 与 plan 同源判定一次: 空 plan 的 writes/backups 为空, 落盘与回滚天然跳过
     meta = wiki_store.load(old_path)  # SchemaVersionUnsupported / TOMLDecodeError 透传
-    old_topic = meta.topic
-    old_sha256 = meta.agents_md_sha256
-    topic_changed = old_topic == old
+    before = _Renamed(meta.name, meta.topic, meta.agents_md_sha256)
     plan = _plan_skeleton_sync(old_path, old, new, meta, yes)
+    topic_changed = _save_renamed_metadata(old_path, meta, old, new, plan)
 
-    # wiki_store.save 走 atomic_write (tmp + rename), 失败不留半成品 → old_path 完全不动。
-    # 目录名此刻仍为 old, 与 metadata.name=new 短暂不一致, Phase 3 原子 rename 后即对齐。
-    meta.name = new
-    if topic_changed:
-        meta.topic = new
-        if plan.agents_new_digest:
-            meta.agents_md_sha256 = plan.agents_new_digest
-    meta.bump()
-    wiki_store.save(old_path, meta)
-
-    # 此刻目录名仍为 old, 写入落在 old_path; Phase 3 目录 rename 一并带走。
     try:
-        for rel, text in plan.writes.items():
-            atomic_write(old_path / rel, text)
+        _write_skeleton(plan, old_path)
     except OSError:
-        _rollback_rename(meta, old, old_topic, old_sha256, plan, old_path)
+        _rollback_rename(meta, before, plan, old_path)
         raise
 
     # POSIX rename 同 FS 下只改目录项, 不动 inode 数据 / symlink → raw/ 下大量文件零拷贝。
@@ -633,7 +492,7 @@ def rename(
         old_path.rename(new_path)
     except OSError as e:
         # 回滚 Phase 2 + 1: 骨架 + metadata（含指纹）恢复成 rename 前
-        _rollback_rename(meta, old, old_topic, old_sha256, plan, old_path)
+        _rollback_rename(meta, before, plan, old_path)
         if e.errno == errno.EXDEV:
             print(
                 "[llmw] hint: old/new 不在同一文件系统 (EXDEV); workspace 目录应位于"
@@ -643,14 +502,12 @@ def rename(
         raise
 
     try:
-        ws.wikis[new] = ws_store.WikiEntry(path=new, created_at=created_at)
-        del ws.wikis[old]
-        ws_store.save(workspace_root, ws)
+        _commit_registry(workspace_root, ws, old, new, created_at)
     except (OSError, TOMLDecodeError):
         # 回滚 Phase 3 + 2 + 1: fs rename 回来 + 骨架 + metadata 恢复
         try:
             new_path.rename(old_path)
-            _rollback_rename(meta, old, old_topic, old_sha256, plan, old_path)
+            _rollback_rename(meta, before, plan, old_path)
         except OSError as rollback_err:
             print(
                 f"[llmw] warning: 回滚失败: {rollback_err}; fs/registry 可能不一致, "
@@ -665,7 +522,7 @@ def rename(
             "new": new,
             "path": str(new_path),
             "topic_changed": topic_changed,
-            "topic_old": old_topic if topic_changed else None,
+            "topic_old": before.topic if topic_changed else None,
             "topic_new": new if topic_changed else None,
             "created_at": created_at,
         },
@@ -676,10 +533,25 @@ def rename(
     )
 
 
-def _show_collect(workspace_root: Path, name: str) -> Dict:
-    wiki_path = resolve_wiki_path(workspace_root, name)
+class WikiOverview(NamedTuple):
+    """show 的采集结果：元数据 + 骨架存在性 + 计数 + 活动时间。"""
+
+    name: str
+    path: Path
+    meta: Optional["wiki_store.WikiMetadata"]
+    metadata_exists: bool
+    agents_md_exists: bool
+    raw_dir: Path
+    wiki_dir: Path
+    raw_count: int
+    wiki_count: int
+    last_activity: Optional[str]
+
+
+def _show_collect(workspace_root: Path, name: str) -> WikiOverview:
+    wiki_path = registry.resolve_wiki_path(workspace_root, name)
     meta = None
-    metadata_exists = (wiki_path / "wiki_metadata.toml").is_file()
+    metadata_exists = (wiki_path / wiki_store.WIKI_METADATA_FILENAME).is_file()
     if metadata_exists:
         try:
             meta = wiki_store.load(wiki_path)
@@ -698,7 +570,6 @@ def _show_collect(workspace_root: Path, name: str) -> Dict:
     agents_md_p = wiki_path / "AGENTS.md"
     raw_p = wiki_path / "raw"
     wiki_sub_p = wiki_path / "wiki"
-    agents_md_exists = agents_md_p.is_file()
     raw_count = sum(1 for _ in raw_p.rglob("*") if _.is_file()) if raw_p.is_dir() else 0
     wiki_count = (
         sum(1 for _ in wiki_sub_p.rglob("*.md") if _.is_file())
@@ -713,73 +584,72 @@ def _show_collect(workspace_root: Path, name: str) -> Dict:
             log_md_p.stat().st_mtime, tz=timezone.utc
         ).isoformat()
 
-    return {
-        "name": name,
-        "path": str(wiki_path),
-        "meta": meta,
-        "metadata_exists": metadata_exists,
-        "agents_md_exists": agents_md_exists,
-        "raw_p": raw_p,
-        "wiki_sub_p": wiki_sub_p,
-        "raw_count": raw_count,
-        "wiki_count": wiki_count,
-        "last_activity": last_activity,
+    return WikiOverview(
+        name=name,
+        path=wiki_path,
+        meta=meta,
+        metadata_exists=metadata_exists,
+        agents_md_exists=agents_md_p.is_file(),
+        raw_dir=raw_p,
+        wiki_dir=wiki_sub_p,
+        raw_count=raw_count,
+        wiki_count=wiki_count,
+        last_activity=last_activity,
+    )
+
+
+def _print_show_json(overview: WikiOverview) -> None:
+    meta = overview.meta
+    out = {
+        "name": overview.name,
+        "path": str(overview.path),
+        "topic": meta.topic if meta else None,
+        "display_name": meta.display_name if meta else None,
+        "description": meta.description if meta else None,
+        "tags": list(meta.tags) if meta else [],
+        "schema_version": meta.schema_version if meta else None,
+        "created_at": meta.created_at if meta else None,
+        "last_activity": overview.last_activity,
+        "existence": {
+            "agents_md": overview.agents_md_exists,
+            "wiki_metadata_toml": overview.metadata_exists,
+            "raw_dir": overview.raw_dir.is_dir(),
+            "wiki_dir": overview.wiki_dir.is_dir(),
+        },
+        "counts": {
+            "raw_files": overview.raw_count,
+            "wiki_pages": overview.wiki_count,
+        },
     }
+    print(json.dumps(out, ensure_ascii=False, indent=2))
 
 
-def show(workspace_root: Path, name: str, as_json: bool = False) -> None:
-    d = _show_collect(workspace_root, name)
-    meta = d["meta"]
-    wiki_path = d["path"]
-    last_activity = d["last_activity"]
-
-    if as_json:
-        out = {
-            "name": d["name"],
-            "path": wiki_path,
-            "topic": meta.topic if meta else None,
-            "display_name": meta.display_name if meta else None,
-            "description": meta.description if meta else None,
-            "tags": list(meta.tags) if meta else [],
-            "schema_version": meta.schema_version if meta else None,
-            "created_at": meta.created_at if meta else None,
-            "last_activity": last_activity,
-            "existence": {
-                "agents_md": d["agents_md_exists"],
-                "wiki_metadata_toml": d["metadata_exists"],
-                "raw_dir": d["raw_p"].is_dir(),
-                "wiki_dir": d["wiki_sub_p"].is_dir(),
-            },
-            "counts": {
-                "raw_files": d["raw_count"],
-                "wiki_pages": d["wiki_count"],
-            },
-        }
-        print(json.dumps(out, ensure_ascii=False, indent=2))
-        return
-
+def _print_show_table(overview: WikiOverview) -> None:
+    meta = overview.meta
     created_line = meta.created_at if meta else "-"
     metadata_state = (
-        "✓ found" if meta else ("✗ unreadable" if d["metadata_exists"] else "✗ missing")
+        "✓ found"
+        if meta
+        else ("✗ unreadable" if overview.metadata_exists else "✗ missing")
     )
     rows = [
-        ("NAME", d["name"]),
-        ("PATH", wiki_path),
+        ("NAME", overview.name),
+        ("PATH", str(overview.path)),
         ("TOPIC", meta.topic if meta else "-"),
         ("DISPLAY_NAME", meta.display_name if meta else "-"),
         ("DESCRIPTION", meta.description if meta else "-"),
         ("TAGS", ",".join(meta.tags) if meta and meta.tags else "-"),
         ("CREATED_AT", created_line),
-        ("LAST_ACTIVITY", last_activity or "-"),
-        ("AGENTS_MD", "✓ found" if d["agents_md_exists"] else "✗ missing"),
+        ("LAST_ACTIVITY", overview.last_activity or "-"),
+        ("AGENTS_MD", "✓ found" if overview.agents_md_exists else "✗ missing"),
         ("WIKI_METADATA", metadata_state),
         (
             "RAW_DIR",
-            f"{'✓ found' if d['raw_p'].is_dir() else '✗ missing'} ({d['raw_count']} files)",
+            f"{'✓ found' if overview.raw_dir.is_dir() else '✗ missing'} ({overview.raw_count} files)",
         ),
         (
             "WIKI_DIR",
-            f"{'✓ found' if d['wiki_sub_p'].is_dir() else '✗ missing'} ({d['wiki_count']} pages)",
+            f"{'✓ found' if overview.wiki_dir.is_dir() else '✗ missing'} ({overview.wiki_count} pages)",
         ),
     ]
     label_w = max(len(label) for label, _ in rows)
@@ -787,24 +657,39 @@ def show(workspace_root: Path, name: str, as_json: bool = False) -> None:
         print(f"{label.ljust(label_w)}  {value}")
 
 
+def show(workspace_root: Path, name: str, as_json: bool = False) -> None:
+    overview = _show_collect(workspace_root, name)
+    if as_json:
+        _print_show_json(overview)
+    else:
+        _print_show_table(overview)
+
+
 # wiki config KEY 白名单（name / topic / schema_version / created_at / updated_at 等只读字段不进）
 WIKI_CONFIG_KEYS = ("display_name", "description", "tags")
 
 
-def wiki_config_get(workspace_root: Path, name: str, key: Optional[str]) -> None:
-    wiki_dir = resolve_wiki_path(workspace_root, name)
-    meta = wiki_store.load(wiki_dir)
-    if key is None:
-        print(f"# wiki: {name} ({wiki_dir}/wiki_metadata.toml)")
-        for k in WIKI_CONFIG_KEYS:
-            v = getattr(meta, k)
-            print(f"{k} = {v!r}")
-        return
+def _require_config_key(key: str) -> None:
     if key not in WIKI_CONFIG_KEYS:
         raise InvalidConfigKey(
             f"KEY '{key}' 不在 wiki 白名单",
             hint=f"可用 KEY: {', '.join(WIKI_CONFIG_KEYS)}",
         )
+
+
+def _load_config_meta(workspace_root: Path, name: str):
+    wiki_dir = registry.resolve_wiki_path(workspace_root, name)
+    return wiki_dir, wiki_store.load(wiki_dir)
+
+
+def wiki_config_get(workspace_root: Path, name: str, key: Optional[str]) -> None:
+    wiki_dir, meta = _load_config_meta(workspace_root, name)
+    if key is None:
+        print(f"# wiki: {name} ({wiki_dir}/wiki_metadata.toml)")
+        for name_key in WIKI_CONFIG_KEYS:
+            print(f"{name_key} = {getattr(meta, name_key)!r}")
+        return
+    _require_config_key(key)
     val = getattr(meta, key)
     if val is None or val == "" or val == []:
         print("<unset>")
@@ -813,20 +698,18 @@ def wiki_config_get(workspace_root: Path, name: str, key: Optional[str]) -> None
 
 
 def wiki_config_set(workspace_root: Path, name: str, key: str, value: str) -> None:
-    if key not in WIKI_CONFIG_KEYS:
-        raise InvalidConfigKey(f"KEY '{key}' 不在 wiki 白名单")
+    _require_config_key(key)
     if not value:
         # 空值语义与 unset 冲突（set 的 "" 若落盘为 None 会写出非法 TOML）——拒绝并指路
         raise InvalidConfigKey(
             f"KEY '{key}' 的 set 值不能为空",
             hint=f"清空该字段请用 `llmw wiki --name={name} config unset {key}`",
         )
-    wiki_dir = resolve_wiki_path(workspace_root, name)
-    meta = wiki_store.load(wiki_dir)
+    wiki_dir, meta = _load_config_meta(workspace_root, name)
     if key == "tags":
-        new_tags = [t.strip() for t in value.split(",") if t.strip()]
-        for t in new_tags:
-            wiki_store.validate_tag(t)
+        new_tags = [tag.strip() for tag in value.split(",") if tag.strip()]
+        for tag in new_tags:
+            wiki_store.validate_tag(tag)
         meta.tags = new_tags
     else:
         setattr(meta, key, value)
@@ -836,10 +719,8 @@ def wiki_config_set(workspace_root: Path, name: str, key: str, value: str) -> No
 
 
 def wiki_config_unset(workspace_root: Path, name: str, key: str) -> None:
-    if key not in WIKI_CONFIG_KEYS:
-        raise InvalidConfigKey(f"KEY '{key}' 不在 wiki 白名单")
-    wiki_dir = resolve_wiki_path(workspace_root, name)
-    meta = wiki_store.load(wiki_dir)
+    _require_config_key(key)
+    wiki_dir, meta = _load_config_meta(workspace_root, name)
     if key == "tags":
         meta.tags = []
     elif key in ("display_name", "description"):
@@ -851,15 +732,15 @@ def wiki_config_unset(workspace_root: Path, name: str, key: str) -> None:
 
 def wiki_config_interactive(workspace_root: Path, name: str) -> None:
     """wiki config 无参数: 默认就是交互模式（不要求 TTY）"""
-    wiki_dir = resolve_wiki_path(workspace_root, name)
-    meta = wiki_store.load(wiki_dir)
+    wiki_dir, meta = _load_config_meta(workspace_root, name)
     keys = list(WIKI_CONFIG_KEYS)
     while True:
         print(f'\nwiki "{name}" 配置项 ({wiki_dir}/wiki_metadata.toml):')
-        for i, key in enumerate(keys, 1):
-            v = getattr(meta, key)
-            cur = repr(v) if v else "<unset>"
-            print(f"  {i}. {key}    当前: {cur}")
+        for number, key in enumerate(keys, 1):
+            current = getattr(meta, key)
+            print(
+                f"  {number}. {key}    当前: {repr(current) if current else '<unset>'}"
+            )
         try:
             choice = input(f"\n选择要编辑的项 [1-{len(keys)}, q 退出]: ").strip()
         except (EOFError, KeyboardInterrupt):
@@ -868,14 +749,14 @@ def wiki_config_interactive(workspace_root: Path, name: str) -> None:
         if choice.lower() in ("q", ""):
             return
         try:
-            idx = int(choice) - 1
+            index = int(choice) - 1
         except ValueError:
             print("[llmw] 输入无效，重试")
             continue
-        if not 0 <= idx < len(keys):
+        if not 0 <= index < len(keys):
             print("[llmw] 输入无效，重试")
             continue
-        key = keys[idx]
+        key = keys[index]
 
         if key == "tags":
             # 子菜单与 add 交互共用（_tags_submenu），一处实现两处行为

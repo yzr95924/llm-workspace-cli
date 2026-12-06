@@ -1,41 +1,12 @@
 """OpenCode server API thin wrapper via `opencode api` (service discovery + auth by CLI)."""
 
 import json
-import re
-from pathlib import Path
 import subprocess
+from pathlib import Path
 from typing import Dict, Optional
-import unicodedata
 
 from llmw.errors import AgentNotFound, OpenCodeRequestFailed, OpenCodeSessionNotFound
-from llmw.wiki.store import WIKI_METADATA_FILENAME
-
-_ANSI_ESCAPE_RE = re.compile(
-    r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[@-Z\\-_])"
-)
-
-
-def sanitize_terminal_text(text: str) -> str:
-    without_ansi = _ANSI_ESCAPE_RE.sub("", text)
-    without_controls = "".join(
-        " " if unicodedata.category(char) == "Cc" else char for char in without_ansi
-    )
-    return " ".join(without_controls.split())
-
-
-def parse_client_report(raw: str) -> Optional[Dict[str, object]]:
-    if not raw:
-        return None
-    value = json.loads(raw)
-    current = value["current"]
-    opened = value["open"]
-    if (
-        not isinstance(current, str)
-        or not isinstance(opened, list)
-        or not all(isinstance(item, str) for item in opened)
-    ):
-        raise ValueError("invalid OpenCode client report")
-    return {"current": current, "open": opened}
+from llmw.wiki.store import find_wiki_root
 
 
 def _api(method: str, path: str, body=None):
@@ -110,14 +81,6 @@ def interrupt(session_id: str) -> bool:
             hint="检查 OpenCode 版本是否支持当前 V2 API",
         )
     return response["interrupted"]
-
-
-def find_wiki_root(directory: Path) -> Optional[Path]:
-    current = directory.resolve()
-    for candidate in (current, *current.parents):
-        if (candidate / WIKI_METADATA_FILENAME).is_file():
-            return candidate
-    return None
 
 
 def session_wiki_root(session: dict) -> Optional[Path]:

@@ -31,11 +31,11 @@ from llmw.errors import (
     AgentLaunchFailed,
     AgentNotFound,
     ByobuCommandFailed,
-    ByobuNotFound,
     WikiDirMissing,
 )
 from llmw.wiki import byobu
-from llmw.wiki.manager import resolve_wiki_path
+from llmw.wiki import store as wiki_store
+from llmw.wiki.registry import resolve_wiki_path
 from llmw.workspace import local_store
 
 
@@ -339,10 +339,9 @@ def _has_tty() -> bool:
 def _check_enter_env(agent_bin: str, dry_run: bool, need_byobu: bool = True) -> None:
     if dry_run:
         return
-    if need_byobu and not byobu.byobu_available():
-        raise ByobuNotFound(
-            "byobu-tmux 不在 PATH",
-            hint="安装 byobu（如 apt install byobu / brew install byobu），然后重试",
+    if need_byobu:
+        byobu.require_available(
+            "安装 byobu（如 apt install byobu / brew install byobu），然后重试"
         )
     if shutil.which(agent_bin) is None:
         raise AgentNotFound(
@@ -367,7 +366,7 @@ def enter(
         )
 
     agents_md = wiki_path / "AGENTS.md"
-    meta_p = wiki_path / "wiki_metadata.toml"
+    meta_p = wiki_path / wiki_store.WIKI_METADATA_FILENAME
     _warn_missing_context(name, agents_md, meta_p)
 
     backend, explicit = _resolve_backend(workspace_root)

@@ -3,6 +3,7 @@
 无自建账本——tmux 窗口表即注册表（打标 @llmw_*）。兼容 tmux ≥ 2.7。
 """
 
+import json
 import os
 import re
 import shlex
@@ -13,6 +14,7 @@ from typing import Dict, List, NamedTuple, Optional, Set, Tuple
 
 from llmw.errors import (
     ByobuCommandFailed,
+    ByobuNotFound,
     InvalidWindowSuffix,
     WindowBackendMismatch,
 )
@@ -96,6 +98,37 @@ class CurrentWindow(NamedTuple):
 
 def byobu_available() -> bool:
     return shutil.which(_BYOBU_BIN) is not None
+
+
+def require_available(hint: Optional[str] = None) -> None:
+    """byobu-tmux 不在 PATH → ByobuNotFound；hint 缺省为安装指引。"""
+    if byobu_available():
+        return
+    raise ByobuNotFound(
+        "byobu-tmux 不在 PATH",
+        hint=hint or "安装 byobu（如 apt install byobu / brew install byobu）",
+    )
+
+
+def parse_client_report(raw: str) -> Optional[Dict[str, object]]:
+    """解析 TUI 插件写在 @llmw_opencode_client 里的 JSON；空值 → None。"""
+    if not raw:
+        return None
+    value = json.loads(raw)
+    current = value["current"]
+    opened = value["open"]
+    if (
+        not isinstance(current, str)
+        or not isinstance(opened, list)
+        or not all(isinstance(item, str) for item in opened)
+    ):
+        raise ValueError("invalid OpenCode client report")
+    return {"current": current, "open": opened}
+
+
+def _tmux_detail() -> str:
+    """最近一次失败命令的 stderr 片段，供异常消息附带；无则空串。"""
+    return f"（tmux: {_LAST_STDERR}）" if _LAST_STDERR else ""
 
 
 def window_name_for(wiki: str, suffix: str) -> str:
@@ -257,8 +290,7 @@ def _clear_client_report(window_id: str) -> None:
         raise ByobuCommandFailed(
             f"清理 OpenCode 客户端报告失败 (window={window_id})",
             hint="旧 session 关联可能残留；可手动 byobu-tmux set-option -w -u -t "
-            f"{window_id} {_CLIENT_REPORT_TAG} 后重试"
-            + (f"（tmux: {_LAST_STDERR}）" if _LAST_STDERR else ""),
+            f"{window_id} {_CLIENT_REPORT_TAG} 后重试" + _tmux_detail(),
         )
 
 
@@ -271,7 +303,7 @@ def tag_window(window_id: str, wiki: str, backend: str, wiki_root: str) -> None:
             raise ByobuCommandFailed(
                 f"窗口打标失败 (window={window_id}, wiki={wiki})",
                 hint="打标失败 = 窗口对 status 不可见；可手动 kill-window 清理后重试"
-                + (f"（tmux: {_LAST_STDERR}）" if _LAST_STDERR else ""),
+                + _tmux_detail(),
             )
 
 
@@ -299,8 +331,7 @@ def adopt_window(
     if not rename_window(window_id, window_name):
         raise ByobuCommandFailed(
             f"窗口改名失败 (window={window_id}, name={window_name})",
-            hint="rename-window 失败——检查 tmux server 状态"
-            + (f"（tmux: {_LAST_STDERR}）" if _LAST_STDERR else ""),
+            hint="rename-window 失败——检查 tmux server 状态" + _tmux_detail(),
         )
     tag_window(window_id, wiki, backend, wiki_root)
     return name_state
@@ -378,7 +409,7 @@ def reuse_or_collect(
             raise ByobuCommandFailed(
                 f"清理 dead 窗口失败 (window={window_name}, id={wid})",
                 hint="旧窗口仍在，拒绝新建同名窗口；可手动 byobu-tmux kill-window -t "
-                f"{wid} 后重试" + (f"（tmux: {_LAST_STDERR}）" if _LAST_STDERR else ""),
+                f"{wid} 后重试" + _tmux_detail(),
             )
         return None, True
     if backend_ok:
@@ -388,7 +419,7 @@ def reuse_or_collect(
             raise ByobuCommandFailed(
                 f"复用窗口失败 (window={window_name}, id={wid})",
                 hint="旧窗口仍在，拒绝新建同名窗口；可手动 byobu-tmux select-window -t "
-                f"{wid} 诊断" + (f"（tmux: {_LAST_STDERR}）" if _LAST_STDERR else ""),
+                f"{wid} 诊断" + _tmux_detail(),
             )
         return None, False
     # 拒绝：带标活窗但 backend 不符（或老窗口无 @llmw_backend 标）——
@@ -442,7 +473,7 @@ def spawn_window(spec: SpawnSpec) -> Tuple[bool, str, bool]:
             f"byobu 开窗失败 (session={session}, window={window_name})",
             hint="new-window 与 new-session 均失败——检查 tmux server 状态；"
             "可手动 `byobu-tmux has-session -t "
-            f"{session}` 诊断" + (f"（tmux: {_LAST_STDERR}）" if _LAST_STDERR else ""),
+            f"{session}` 诊断" + _tmux_detail(),
         )
     tag_window(wid, wiki, backend, cwd)
     return True, wid, collected

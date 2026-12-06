@@ -11,19 +11,9 @@ import time
 from pathlib import Path
 from typing import Dict, List, Optional
 
-from llmw.errors import (
-    ByobuNotFound,
-    LlmwError,
-    OpenCodeRequestFailed,
-    OpenCodeSessionNotFound,
-)
+from llmw import textutil
+from llmw.errors import LlmwError, OpenCodeRequestFailed, OpenCodeSessionNotFound
 from llmw.wiki import byobu, opencode
-from llmw.wiki.confirm import prompt_yes_no
-
-_ORPHAN_CLEAN_HINT = (
-    "[llmw] hint: TTY 下运行 `llmw status` 可交互清理缺失 workspace 下的残留窗口，"
-    "或手动 `byobu-tmux kill-window -t @N`"
-)
 
 _STATE_DISPLAY = {"dead": "✗", "shell": "⚠ shell", "open": "● open"}
 _SESSION_STATE_DISPLAY = {
@@ -160,14 +150,14 @@ def _frontend_cells(rows: List[Dict]) -> List[Dict]:
 
 
 def _display_title(title: str) -> str:
-    title = opencode.sanitize_terminal_text(title)
+    title = textutil.sanitize_terminal_text(title)
     return title if len(title) <= _TITLE_WIDTH else title[: _TITLE_WIDTH - 1] + "…"
 
 
 def _display_directory(directory: str) -> str:
     if not directory:
         return "-"
-    return opencode.sanitize_terminal_text(str(Path(directory).resolve()))
+    return textutil.sanitize_terminal_text(str(Path(directory).resolve()))
 
 
 def _session_cells(rows: List[Dict]) -> List[Dict]:
@@ -230,7 +220,7 @@ def _state_sorted(dicts: List[Dict]) -> List[Dict]:
     )
 
 
-def _render_tmux_line(dicts: List[Dict]) -> None:
+def render_tmux_line(dicts: List[Dict]) -> None:
     running = sum(1 for d in dicts if not d["dead"])
     dead = sum(1 for d in dicts if d["dead"])
     line = f"●{running}"
@@ -241,7 +231,7 @@ def _render_tmux_line(dicts: List[Dict]) -> None:
 
 def _parse_report(raw: str):
     try:
-        return opencode.parse_client_report(raw), ""
+        return byobu.parse_client_report(raw), ""
     except (ValueError, KeyError, TypeError) as e:
         return None, str(e)
 
@@ -293,13 +283,10 @@ def _rows_for_frontend(
     if report is None:
         state = "invalid" if report_error else "unreported"
         return [_session_base(frontend, "", state)]
-    current = report["current"]
-    opened = report["open"]
-    session_ids = ([current] if current else []) + [
-        item for item in opened if item != current
-    ]
+    session_ids = _reported_ids(report)
     if not session_ids:
         return [_session_base(frontend, "", "none")]
+    current = report["current"]
     return [
         _reported_session_row(frontend, session_id, session_id == current, data)
         for session_id in session_ids
@@ -307,10 +294,12 @@ def _rows_for_frontend(
 
 
 def _reported_ids(report) -> List[str]:
+    """上报里的会话 ID：当前会话在前，其余是已打开的 tabs（去重）。"""
     if not report:
         return []
     current = report["current"]
-    return ([current] if current else []) + report["open"]
+    opened = [item for item in report["open"] if item != current]
+    return ([current] if current else []) + opened
 
 
 def _query_sessions(session_ids: List[str]):
@@ -347,7 +336,7 @@ def _query_sessions(session_ids: List[str]):
     return data, server_error
 
 
-def _build_view(frontends: List[Dict]) -> Dict:
+def build_view(frontends: List[Dict]) -> Dict:
     reports = {
         d["window_id"]: _parse_report(d.get("_client_report", "")) for d in frontends
     }
@@ -379,130 +368,28 @@ def _build_view(frontends: List[Dict]) -> Dict:
     }
 
 
-def _load_frontends() -> List[Dict]:
+def load_frontends() -> List[Dict]:
     return _state_sorted(_enumerate(time.time()))
 
 
-def _print_view(view: Dict, as_json: bool) -> None:
+def print_view(view: Dict, as_json: bool) -> None:
     if as_json:
         print(json.dumps(view, ensure_ascii=False, indent=2))
     else:
         _render_status(view)
 
 
-def _view_exit_code(view: Dict) -> int:
+def view_exit_code(view: Dict) -> int:
     return 2 if view["server_error"] else 0
 
 
 def status(as_json: bool = False, tmux_line: bool = False) -> int:
-    if not byobu.byobu_available():
-        raise ByobuNotFound(
-            "byobu-tmux 不在 PATH",
-            hint="安装 byobu（如 apt install byobu / brew install byobu）",
-        )
-    frontends = _load_frontends()
+    byobu.require_available()
+    frontends = load_frontends()
     if tmux_line:
-        _render_tmux_line(frontends)
+        render_tmux_line(frontends)
         return 0
 
-    view = _build_view(frontends)
-    _print_view(view, as_json)
-    return _view_exit_code(view)
-
-
-def _is_under(path_str: str, root: Path) -> bool:
-    try:
-        Path(path_str).relative_to(root)
-    except ValueError:
-        return False
-    return True
-
-
-def _print_orphan_scope(skipped: int, in_scope: List[Dict]) -> None:
-    if skipped:
-        print(
-            f"[llmw] {skipped} 个窗口不属于缺失的 workspace（其他 workspace / 旧版未打标），"
-            "不自动清理",
-            file=sys.stderr,
-        )
-    if not in_scope:
-        print("[llmw] 无缺失 workspace 下的窗口可清理", file=sys.stderr)
-
-
-def _confirm_orphan_cleanup(in_scope: List[Dict]) -> bool:
-    if not sys.stdin.isatty():
-        print(_ORPHAN_CLEAN_HINT, file=sys.stderr)
-        return False
-    running_scope = sum(1 for d in in_scope if not d["dead"])
-    prompt = (
-        f"将清理缺失 workspace 下的 {len(in_scope)} 个窗口"
-        f"（{running_scope} 个打开的前端将被关闭 / "
-        f"{len(in_scope) - running_scope} 个已退出残留），"
-        "确认？[y/N]: "
-    )
-    if not prompt_yes_no(prompt):
-        print("[llmw] 取消")
-        return False
-    return True
-
-
-def _kill_orphan_windows(in_scope: List[Dict]) -> None:
-    killed = 0
-    for d in in_scope:
-        if byobu.kill_window(d["window_id"]):
-            killed += 1
-        else:
-            print(
-                f"[llmw] warning: kill-window 失败 ({d['window_id']} {d['window']})",
-                file=sys.stderr,
-            )
-    print(f"[llmw] ✓ 已清理 {killed}/{len(in_scope)} 个残留窗口", file=sys.stdout)
-
-
-def status_orphan(
-    ws_path: Path,
-    err: LlmwError,
-    as_json: bool = False,
-    tmux_line: bool = False,
-) -> int:
-    """workspace 缺失时的降级路径（仅隐式默认路径解析失败时；显式路径仍硬报错）。"""
-    if not byobu.byobu_available():
-        raise err
-    frontends = _load_frontends()
-    if not frontends:
-        raise err
-
-    running = sum(1 for d in frontends if not d["dead"])
-    dead = len(frontends) - running
-    print(
-        f"[llmw] warning: workspace 未找到: {ws_path}；"
-        f"tmux 中发现 {len(frontends)} 个残留前端（{running} 打开 / {dead} 已退出）",
-        file=sys.stderr,
-    )
-
-    in_scope = [
-        d
-        for d in frontends
-        if d.get("wiki_root") and _is_under(d["wiki_root"], ws_path)
-    ]
-    skipped = len(frontends) - len(in_scope)
-
-    if tmux_line:
-        _render_tmux_line(frontends)
-        print(_ORPHAN_CLEAN_HINT, file=sys.stderr)
-        return 0
-
-    view = _build_view(frontends)
-    exit_code = _view_exit_code(view)
-    _print_view(view, as_json)
-    if as_json:
-        print(_ORPHAN_CLEAN_HINT, file=sys.stderr)
-        return exit_code
-
-    _print_orphan_scope(skipped, in_scope)
-    if not in_scope:
-        return exit_code
-    if not _confirm_orphan_cleanup(in_scope):
-        return exit_code
-    _kill_orphan_windows(in_scope)
-    return exit_code
+    view = build_view(frontends)
+    print_view(view, as_json)
+    return view_exit_code(view)

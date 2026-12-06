@@ -12,11 +12,11 @@ from llmw.errors import (
 )
 from llmw.wiki import byobu, opencode
 from llmw.wiki.status import (
-    _build_view,
+    build_view,
     _classify_state,
     _rows_for_frontend,
     _state_sorted,
-    _view_exit_code,
+    view_exit_code,
 )
 
 
@@ -59,11 +59,11 @@ def test_state_sorted_shell_open_dead():
 # Case: empty, valid, and malformed tag values.
 # Checks: empty is unreported and malformed values fail explicitly.
 def test_parse_client_report():
-    assert opencode.parse_client_report("") is None
+    assert byobu.parse_client_report("") is None
     report = {"current": "ses_a", "open": ["ses_a", "ses_b"]}
-    assert opencode.parse_client_report(json.dumps(report)) == report
+    assert byobu.parse_client_report(json.dumps(report)) == report
     with pytest.raises(ValueError):
-        opencode.parse_client_report(json.dumps({"current": "ses_a", "open": "ses_b"}))
+        byobu.parse_client_report(json.dumps({"current": "ses_a", "open": "ses_b"}))
 
 
 def _frontend(raw=""):
@@ -165,7 +165,7 @@ def test_build_view_without_reports_skips_server(monkeypatch):
 
     monkeypatch.setattr(opencode, "active_sessions", boom)
     frontends = [_frontend()]
-    view = _build_view(frontends)
+    view = build_view(frontends)
     assert view["server_error"] is None
     assert view["sessions"][0]["state"] == "unreported"
     assert "_client_report" in frontends[0]
@@ -180,10 +180,10 @@ def test_build_view_server_failure_is_unavailable(monkeypatch):
 
     monkeypatch.setattr(opencode, "active_sessions", fail)
     raw = json.dumps({"current": "ses_a", "open": []})
-    view = _build_view([_frontend(raw)])
+    view = build_view([_frontend(raw)])
     assert view["sessions"][0]["state"] == "unavailable"
     assert "offline" in view["server_error"]
-    assert _view_exit_code(view) == 2
+    assert view_exit_code(view) == 2
 
 
 # Goal: Cover a session deleted after the TUI report.
@@ -197,7 +197,7 @@ def test_build_view_missing_session(monkeypatch):
 
     monkeypatch.setattr(opencode, "get_session", missing)
     raw = json.dumps({"current": "ses_a", "open": []})
-    view = _build_view([_frontend(raw)])
+    view = build_view([_frontend(raw)])
     assert view["sessions"][0]["state"] == "missing"
     assert view["server_error"] is None
 
@@ -218,7 +218,7 @@ def test_build_view_malformed_session_is_unavailable(monkeypatch, session):
     monkeypatch.setattr(opencode, "active_sessions", lambda: {})
     monkeypatch.setattr(opencode, "get_session", lambda session_id: session)
     raw = json.dumps({"current": "ses_a", "open": []})
-    view = _build_view([_frontend(raw)])
+    view = build_view([_frontend(raw)])
     assert view["sessions"][0]["state"] == "unavailable"
     assert "location.directory" in view["server_error"]
 

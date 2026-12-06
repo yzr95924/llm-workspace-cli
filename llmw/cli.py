@@ -425,7 +425,8 @@ def _cmd_status(args) -> int:
     """status 分派（先于 workspace 解析）：默认路径失败 → 孤儿清理；显式路径失败仍硬报错。"""
     from llmw.config import DEFAULT_WORKSPACE, resolve_workspace_root
     from llmw.errors import WorkspaceNotFound
-    from llmw.wiki.status import status as wiki_status, status_orphan
+    from llmw.wiki.orphan import status_orphan
+    from llmw.wiki.status import status as wiki_status
 
     try:
         resolve_workspace_root(
@@ -587,6 +588,137 @@ _WIKI_CONTENT_HANDLERS = {
 _WIKI_CONTENT_ACTIONS = frozenset(_WIKI_CONTENT_HANDLERS)
 
 
+def _cmd_config(ws_root: Path, args) -> int:
+    from llmw.workspace.manager import (
+        config_get,
+        config_interactive,
+        config_set,
+        config_unset,
+    )
+
+    if args.action is None:
+        config_interactive(ws_root)
+        return 0
+    if args.action == "get":
+        config_get(ws_root, args.key)
+    elif args.action == "set":
+        config_set(ws_root, args.key, args.value)
+    elif args.action == "unset":
+        config_unset(ws_root, args.key)
+    return 0
+
+
+def _cmd_list(ws_root: Path, args) -> int:
+    from llmw.workspace.manager import list_wikis
+
+    return list_wikis(
+        ws_root,
+        as_json=_flag(args, "json"),
+        tag_filter=args.tag or None,
+    )
+
+
+def _cmd_wiki_config(ws_root: Path, args) -> None:
+    from llmw.wiki.manager import (
+        wiki_config_get,
+        wiki_config_interactive,
+        wiki_config_set,
+        wiki_config_unset,
+    )
+
+    if args.cfg_action is None:
+        wiki_config_interactive(ws_root, args.name)
+    elif args.cfg_action == "get":
+        wiki_config_get(ws_root, args.name, args.cfg_key)
+    elif args.cfg_action == "set":
+        wiki_config_set(ws_root, args.name, args.cfg_key, args.cfg_value)
+    elif args.cfg_action == "unset":
+        wiki_config_unset(ws_root, args.name, args.cfg_key)
+
+
+def _cmd_wiki(ws_root: Path, args) -> int:
+    """wiki 子命令分派：rename 走 --old/--new，其余必须有 --name。"""
+    from llmw.errors import MissingRequiredFlag
+    from llmw.wiki.manager import (
+        add as wiki_add,
+        remove as wiki_rm,
+        rename as wiki_rename,
+        show as wiki_show,
+    )
+
+    wa = args.wiki_action
+    if wa != "rename" and not getattr(args, "name", None):
+        raise MissingRequiredFlag(
+            "wiki 子命令需要 --name=NAME",
+            hint="rename 走 --old=OLD --new=NEW",
+        )
+    if wa == "add":
+        wiki_add(
+            ws_root,
+            args.name,
+            topic=args.topic,
+            display_name=args.display_name,
+            description=args.description,
+            tags=args.tags or None,
+        )
+    elif wa == "remove":
+        wiki_rm(
+            ws_root,
+            args.name,
+            purge=args.purge,
+            yes=args.yes,
+            no_backup=args.backup is False,
+        )
+    elif wa == "rename":
+        wiki_rename(
+            ws_root,
+            old=args.old,
+            new=args.new,
+            as_json=_flag(args, "json"),
+            quiet=_flag(args, "quiet"),
+            yes=args.yes,
+        )
+    elif wa == "show":
+        wiki_show(ws_root, args.name, as_json=_flag(args, "json"))
+    elif wa == "config":
+        _cmd_wiki_config(ws_root, args)
+    elif wa == "enter":
+        from llmw.wiki.enter import enter as wiki_enter
+
+        return wiki_enter(
+            ws_root,
+            args.name,
+            dry_run=args.dry_run,
+            window_suffix=args.window_suffix,
+            new_window=args.new_window,
+        )
+    elif wa in ("close", "stop"):
+        from llmw.wiki.frontend import close as wiki_close
+
+        return wiki_close(
+            args.name,
+            window_suffix=args.window_suffix,
+            yes=args.yes,
+        )
+    elif wa == "interrupt":
+        from llmw.wiki.frontend import interrupt as wiki_interrupt
+
+        return wiki_interrupt(
+            ws_root,
+            args.name,
+            window_suffix=args.window_suffix,
+            yes=args.yes,
+        )
+    else:
+        print(
+            "[llmw] wiki 子命令需要 ACTION "
+            "(add/remove/rename/show/config/enter/close/interrupt)",
+            file=sys.stderr,
+        )
+        return 1
+    return 0
+
+
 def main(argv=None) -> int:
     argv = list(argv) if argv is not None else sys.argv[1:]
     parser = build_parser()
@@ -615,125 +747,13 @@ def main(argv=None) -> int:
         ws_root = resolve_workspace_root(_flag(args, "workspace"))
 
         if args.command == "config":
-            from llmw.workspace.manager import (
-                config_get,
-                config_set,
-                config_unset,
-                config_interactive,
-            )
-
-            if args.action is None:
-                config_interactive(ws_root)
-                return 0
-            if args.action == "get":
-                config_get(ws_root, args.key)
-            elif args.action == "set":
-                config_set(ws_root, args.key, args.value)
-            elif args.action == "unset":
-                config_unset(ws_root, args.key)
-            return 0
-
+            return _cmd_config(ws_root, args)
         if args.command == "list":
-            from llmw.workspace.manager import list_wikis
-
-            return list_wikis(
-                ws_root,
-                as_json=_flag(args, "json"),
-                tag_filter=args.tag or None,
-            )
-
+            return _cmd_list(ws_root, args)
         if args.command == "wiki":
-            from llmw.errors import MissingRequiredFlag
-            from llmw.wiki.manager import (
-                add as wiki_add,
-                remove as wiki_rm,
-                rename as wiki_rename,
-                show as wiki_show,
-                wiki_config_get,
-                wiki_config_set,
-                wiki_config_unset,
-                wiki_config_interactive,
-            )
-
-            wa = args.wiki_action
-            # rename 走 --old/--new 替代 --name; 其余子命令必须有 --name
-            if wa != "rename" and not getattr(args, "name", None):
-                raise MissingRequiredFlag(
-                    "wiki 子命令需要 --name=NAME",
-                    hint="rename 走 --old=OLD --new=NEW",
-                )
-            if wa == "add":
-                wiki_add(
-                    ws_root,
-                    args.name,
-                    topic=args.topic,
-                    display_name=args.display_name,
-                    description=args.description,
-                    tags=args.tags or None,
-                )
-            elif wa == "remove":
-                wiki_rm(
-                    ws_root,
-                    args.name,
-                    purge=args.purge,
-                    yes=args.yes,
-                    no_backup=args.backup is False,
-                )
-            elif wa == "rename":
-                wiki_rename(
-                    ws_root,
-                    old=args.old,
-                    new=args.new,
-                    as_json=_flag(args, "json"),
-                    quiet=_flag(args, "quiet"),
-                    yes=args.yes,
-                )
-            elif wa == "show":
-                wiki_show(ws_root, args.name, as_json=_flag(args, "json"))
-            elif wa == "config":
-                if args.cfg_action is None:
-                    wiki_config_interactive(ws_root, args.name)
-                elif args.cfg_action == "get":
-                    wiki_config_get(ws_root, args.name, args.cfg_key)
-                elif args.cfg_action == "set":
-                    wiki_config_set(ws_root, args.name, args.cfg_key, args.cfg_value)
-                elif args.cfg_action == "unset":
-                    wiki_config_unset(ws_root, args.name, args.cfg_key)
-            elif wa == "enter":
-                from llmw.wiki.enter import enter as wiki_enter
-
-                return wiki_enter(
-                    ws_root,
-                    args.name,
-                    dry_run=args.dry_run,
-                    window_suffix=args.window_suffix,
-                    new_window=args.new_window,
-                )
-            elif wa in ("close", "stop"):
-                from llmw.wiki.manager import close as wiki_close
-
-                return wiki_close(
-                    args.name,
-                    window_suffix=args.window_suffix,
-                    yes=args.yes,
-                )
-            elif wa == "interrupt":
-                from llmw.wiki.manager import interrupt as wiki_interrupt
-
-                return wiki_interrupt(
-                    ws_root,
-                    args.name,
-                    window_suffix=args.window_suffix,
-                    yes=args.yes,
-                )
-            else:
-                print(
-                    "[llmw] wiki 子命令需要 ACTION "
-                    "(add/remove/rename/show/config/enter/close/interrupt)",
-                    file=sys.stderr,
-                )
-                return 1
-            return 0
+            return _cmd_wiki(ws_root, args)
+        # 参数树里每个顶层命令都应在上方有分支；走到这里说明新增命令没接分派
+        raise InternalError(f"未处理的命令: {args.command}")
 
     except LlmwError as e:
         print(format_error(e, debug=getattr(args, "debug", False)), file=sys.stderr)
@@ -743,9 +763,6 @@ def main(argv=None) -> int:
             raise
         print(format_error(InternalError(str(e)), debug=False), file=sys.stderr)
         return 3
-
-    parser.print_help()
-    return 0
 
 
 if __name__ == "__main__":

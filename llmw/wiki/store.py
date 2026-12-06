@@ -3,7 +3,7 @@
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import List
+from typing import List, Optional
 
 from llmw.toml_io import toml_loads, toml_dump
 from llmw.config import metadata_templates_dir
@@ -60,6 +60,15 @@ def validate_topic(topic: str) -> None:
             "topic 不能含双引号 / 反斜杠 / 控制字符（会破坏 quoted TOML）",
             hint="更换 topic 或去掉这些字符后重试",
         )
+
+
+def find_wiki_root(directory: Path) -> Optional[Path]:
+    """从 directory 向上找最近的 wiki 根（含 wiki_metadata.toml 的目录）；找不到 → None。"""
+    current = directory.resolve()
+    for candidate in (current, *current.parents):
+        if (candidate / WIKI_METADATA_FILENAME).is_file():
+            return candidate
+    return None
 
 
 def load(wiki_dir: Path) -> WikiMetadata:
