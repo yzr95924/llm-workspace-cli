@@ -2,7 +2,7 @@
 name: yzr-llm-wiki-management
 description: |
   维护本地 markdown 个人 wiki（raw/ 原始资料 + agent 维护的 wiki/ 内容页）。
-  当用户要求摄取 / 重摄取论文、剪藏、笔记等资料，接入外部代码仓，
+  当用户要求摄取 / 重摄取论文、网页资料、剪藏、笔记等资料，接入外部代码仓，
   查询 / 总结 / 对比 / 综合 wiki 内容，归档结论，或对 wiki 做 lint 体检、format 升级时使用。
   在当前 wiki 内收到资料消化、内容总结或体检请求时主动使用。
   不适用：云端或团队 wiki（Notion / Confluence / Outline 等）；wiki 注册 / 元数据配置 /
@@ -35,7 +35,7 @@ description: |
 
 按操作类型选择对应文档，读全文后执行
 
-- 摄取 / 重摄取资料（含 PDF 转 Markdown 导入）：`ref/ingest-workflow.md`；外部代码仓接入：`ref/external-repo.md`
+- 摄取 / 重摄取资料（含 PDF 转 Markdown、WebFetch 参考快照导入）：`ref/ingest-workflow.md`；外部代码仓接入：`ref/external-repo.md`
 - 查询 / 总结 / 对比 / 综合 / 归档结论：`ref/query-workflow.md`
 - lint 体检：`ref/lint-workflow.md`
 - format 升级：`ref/upgrade-workflow.md`；lint 报 `wiki-format-version-stale` /

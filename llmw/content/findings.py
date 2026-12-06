@@ -147,7 +147,7 @@ FINDINGS = {
     "raw-modified": FindingSpec(
         "error",
         "git 仓内 raw/ 的 tracked 文件有未提交改动；用户更新合法，但需确认来源",
-        "问用户确认来源：用户更新则按需重摄取，是否提交由用户决定；非用户改动报用户裁定（agent 不写 raw/、不代还原）",
+        "问用户确认来源：用户更新或受控 import 产物按需重摄取；其他改动报用户裁定（agent 不手改 raw/、不代还原）",
     ),
     "source-in-discussions": FindingSpec(
         "error",

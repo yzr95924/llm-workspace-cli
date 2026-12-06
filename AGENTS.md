@@ -29,8 +29,8 @@ python3 -m llmw --help                            # 免安装直接跑 CLI
 ## 架构红线与 SSOT
 
 - **代码不创作内容语义**：确定性操作（骨架渲染 / 注册表变换 / 机械 scribe）全部收口在
-  `llmw/content/`；`raw/`、`wiki/` 下的语义写入归 skill 在 session 内执行。唯一例外：
-  `raw/external/` 的 anchor + symlink（经 `llmw wiki external` 子命令）。
+  `llmw/content/`；`raw/`、`wiki/` 下的语义写入归 skill 在 session 内执行。受控导入例外：
+  `raw/external/` 的 anchor + symlink、`import-pdf` 与 `import-web` 的 raw 快照写入。
 - **单向约束**：SKILL 文本不引 CLI 包内符号（`llmw.content.xxx` / `module.SYMBOL` 形态），对 CLI 的感知以接口契约为限——
   只引命令名 / finding 名 / 输出字段值（如 ingest-diff 的 reason）；gate 面 9 判红。
 - **OpenCode 插件写路径分离**：`llmw-wiki` server 插件只处理实时事件；TUI 插件只向 llmw tmux

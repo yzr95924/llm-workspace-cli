@@ -22,7 +22,11 @@
    - 引 raw、外部仓或网络事实时用稳定锚点（代码符号 / PDF 章节 / 网页记值加日期）
 4. 答案本质是对比 / 综合 / 新联系、超过 200 字或涉及 3 个以上 source 页时，提议归档为
    comparison 或 synthesis（附类型、标题与目标路径）；用户明示同意前不建页、不改 index、不记 log
-5. 同意归档后先读 `wiki/log.md` 最近约 30 行与 `wiki/tags.md`，再建页。
+5. 结论依赖本轮网页调研且用户要求归档时，只导入最终采用的关键网页：先在当前
+   OpenCode session 用 WebFetch 取得内容，再按 ingest 流程的
+   [章节](ingest-workflow.md#网页参考快照导入)写入 `raw/web/` 并建
+   source 页；搜索摘要、排除项和重复转载不导入。普通问答不写 raw。
+6. 同意归档后先读 `wiki/log.md` 最近约 30 行与 `wiki/tags.md`，再建页。
    命令模板（synthesis 同理）：
 
    ```bash
@@ -33,10 +37,10 @@
    comparison 手动补 `compared:`；synthesis 手动补 `threads:` 与 `sources:`。
    依赖 discussions、新 raw 或外部仓新事实的结论先转正式 source 页再归档；
    归档页只引用 wiki 内页
-6. 同步收尾（所有正文编辑完成后统一执行）：
+7. 同步收尾（所有正文编辑完成后统一执行）：
    - 改过正文的每页跑 `llmw wiki --path="$LLM_WIKI_ROOT" write touch <page>`
    - 新建页跑 `llmw wiki --path="$LLM_WIKI_ROOT" write index add <page>`；改过既有
      reviewed 页正文后也重新 `index add` 刷新徽标
    - 记 `llmw wiki --path="$LLM_WIKI_ROOT" write log --op=query --title="<title>"`
-7. 跑 `llmw wiki --path="$LLM_WIKI_ROOT" lint --severity=error`：本次改动不引入
+8. 跑 `llmw wiki --path="$LLM_WIKI_ROOT" lint --severity=error`：本次改动不引入
    error 级 finding（既有 finding 列入交付说明）

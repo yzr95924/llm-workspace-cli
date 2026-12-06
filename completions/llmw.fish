@@ -94,7 +94,7 @@ complete -c llmw -n "__fish_seen_subcommand_from config; and not __fish_seen_sub
 complete -c llmw -n "__fish_seen_subcommand_from config; and not __fish_seen_subcommand_from wiki; and __fish_seen_subcommand_from set"       -f -a "enter_cli"        -d 'agent CLI (opencode)'
 
 # ===== wiki 子命令 =====
-set -l WIKI_ACTS add remove rename show config enter close interrupt stop lint check-fixtures upgrade ingest-diff write external import-pdf
+set -l WIKI_ACTS add remove rename show config enter close interrupt stop lint check-fixtures upgrade ingest-diff write external import-pdf import-web
 complete -c llmw -n "__fish_seen_subcommand_from wiki; and not __fish_seen_subcommand_from $WIKI_ACTS" -f -a "add"             -d '新建 wiki'
 complete -c llmw -n "__fish_seen_subcommand_from wiki; and not __fish_seen_subcommand_from $WIKI_ACTS" -f -a "remove"          -d '移除 wiki'
 complete -c llmw -n "__fish_seen_subcommand_from wiki; and not __fish_seen_subcommand_from $WIKI_ACTS" -f -a "rename"          -d '重命名 wiki (目录 + 索引 + metadata)'
@@ -111,6 +111,7 @@ complete -c llmw -n "__fish_seen_subcommand_from wiki; and not __fish_seen_subco
 complete -c llmw -n "__fish_seen_subcommand_from wiki; and not __fish_seen_subcommand_from $WIKI_ACTS" -f -a "write"           -d 'wiki 内容写入编排'
 complete -c llmw -n "__fish_seen_subcommand_from wiki; and not __fish_seen_subcommand_from $WIKI_ACTS" -f -a "external"        -d 'raw/external 接入 / 重建编排'
 complete -c llmw -n "__fish_seen_subcommand_from wiki; and not __fish_seen_subcommand_from $WIKI_ACTS" -f -a "import-pdf"     -d 'PDF 转 Markdown 导入 raw/'
+complete -c llmw -n "__fish_seen_subcommand_from wiki; and not __fish_seen_subcommand_from $WIKI_ACTS" -f -a "import-web"     -d 'WebFetch 参考快照导入 raw/web/'
 
 # wiki --name / --path（wiki 但未选 action 时；--name 有动态值 → A 类，无 -r；--path 目录补全）
 complete -c llmw -n "__fish_seen_subcommand_from wiki; and not __fish_seen_subcommand_from $WIKI_ACTS" -l name -f -a "(__llmw_wikis)" -d '目标 wiki 名'
@@ -185,6 +186,12 @@ complete -c llmw -n "__llmw_subact wiki ingest-diff" -l check-stale  -d '额外�
 # wiki import-pdf（source/slug free-form → B 类）
 complete -c llmw -n "__llmw_subact wiki import-pdf" -a "--source=" -f -d 'PDF 本地路径或 http(s) URL'
 complete -c llmw -n "__llmw_subact wiki import-pdf" -a "--slug="   -f -d 'raw Markdown 文件名（缺省从 source 推导）'
+
+# wiki import-web（选择器 / session / slug free-form → B 类）
+complete -c llmw -n "__llmw_subact wiki import-web" -a "--source="       -f -d '按 WebFetch URL 选择（多个匹配用 tool-call-id）'
+complete -c llmw -n "__llmw_subact wiki import-web" -a "--tool-call-id=" -f -d '按 WebFetch tool call ID 精确选择'
+complete -c llmw -n "__llmw_subact wiki import-web" -a "--session-id="   -f -d 'OpenCode session ID（缺省 $OPENCODE_SESSION_ID）'
+complete -c llmw -n "__llmw_subact wiki import-web" -a "--slug="         -f -d 'raw 文件名（缺省从 URL 推导）'
 
 # ===== wiki write 子命令 =====
 set -l WIKI_WRITE_ACTS log index touch new

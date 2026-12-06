@@ -8,8 +8,8 @@ source 页，跨主题才拆。
 1. 读 wiki 根 `AGENTS.md`、`wiki/index.md`、`wiki/log.md` 最近约 30 行、`wiki/tags.md`
 2. 跑 `llmw wiki --path="$LLM_WIKI_ROOT" ingest-diff --check-stale --json`，按
    `untracked` / `stale-raw` / `log-only-no-source-page` 逐项处理；raw/ 下既有
-   PDF、图片等非文本素材只有用户点名或另有清单时才逐个处理（新 PDF 走下方
-   PDF 转 Markdown 导入）
+   PDF、图片等非文本素材只有用户点名或另有清单时才逐个处理（新 PDF / 网页参考
+   走下方导入流程）
 3. 少于 3 份逐份处理；3 份及以上批处理；超过 20 份先按主题聚类，问用户先处理哪一簇
 4. 单篇或少量文件且用户未给方向时，先确认主题、重点 entity 和须保留的要点；用户已给
    方向则直接执行
@@ -27,6 +27,29 @@ source 页，跨主题才拆。
    wiki，来源与哈希记录在 frontmatter，导入后按普通 raw Markdown 走本流程
 3. 转换失败时保留现场并交付原因；不手工补写或改写转换正文，复杂 / 扫描 PDF 是否
    保留原件由用户裁定
+
+## 网页参考快照导入
+
+只归档用户明确要求沉淀、且最终结论实际采用的网页；普通查询只给 URL，不写 raw。
+
+1. 先用 WebFetch 读取网页并判断价值，抓取格式用 `markdown` 或 `text`。同一 URL
+   抓取多次时，记住本次要归档的那次调用。
+2. 在同一个 wiki 的 OpenCode session 内导入：
+
+   ```bash
+   llmw wiki --path="$LLM_WIKI_ROOT" import-web --source=<URL> [--slug=<slug>]
+   ```
+
+   CLI 从当前 session 的已完成 WebFetch 历史取结果，不重新请求网页；同一 URL
+   有多个匹配时命令会拒绝并列出候选，需按候选的 `--tool-call-id=<ID>` 精确选择。
+3. 产物为 `raw/web/<slug>.md`，frontmatter 记录 `source_url`、抓取工具、抓取会话 /
+   tool call ID、抓取 / 导入时间与正文哈希。它代表本次 WebFetch 返回内容，不保证
+   网页全文；source 页的 `sources` 指向该文件，`url` 填同一 `source_url`。
+4. 找不到匹配调用、抓取格式非 markdown / text、或全文不可读取时停止；重新
+   WebFetch 后再导入，不把模型改写内容或预览片段冒充 raw。
+5. 同一轮已完整读取该 WebFetch 结果时，可直接据此建 source 页，不重复读取刚导入
+   的 raw；原先只看到预览或截断提示时，先补读 raw 再总结。source 页不得超出
+   实际捕获内容下结论。
 
 ## 处理
 

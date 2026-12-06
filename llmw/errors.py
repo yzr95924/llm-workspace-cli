@@ -262,6 +262,20 @@ class PdfImportFailed(LlmwError):
     user_message = "PDF 导入失败"
 
 
+class WebImportRejected(LlmwError):
+    """网页参考快照导入前置条件不成立（session 不匹配、找不到调用、目标已存在等）。"""
+
+    exit_code = 1
+    user_message = "网页参考快照导入被拒绝"
+
+
+class WebImportFailed(LlmwError):
+    """WebFetch 历史结果不可读取或写入失败——不落半成品 raw 文件。"""
+
+    exit_code = 2
+    user_message = "网页参考快照导入失败"
+
+
 class InternalError(LlmwError):
     exit_code = 3
     user_message = "未预期的内部错误"

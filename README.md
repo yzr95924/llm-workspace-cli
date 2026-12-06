@@ -73,6 +73,8 @@ llmw wiki --name=llm-systems remove --purge --yes
 | `llmw wiki --name=NAME close [--window-suffix=SUFFIX] [--yes\|-y]` | 只关闭 tmux 前端；不调用 OpenCode interrupt/delete，非 TTY 需要 `--yes` |
 | `llmw wiki --name=NAME stop [--window-suffix=SUFFIX] [--yes\|-y]` | `close` 的兼容别名，不再表示中断后端任务 |
 | `llmw wiki --path=DIR import-pdf --source=PATH_OR_URL [--slug=SLUG]` | PDF 转纯文本 Markdown 导入 `raw/articles/`（图片只留占位符）；原 PDF 不入 wiki |
+| `llmw wiki --path=DIR import-web --source=URL [--slug=SLUG]` | 把当前 OpenCode session 中唯一匹配 URL 的已完成 WebFetch 结果导入 `raw/web/`；不重新请求网页，多个匹配需改用 `--tool-call-id` |
+| `llmw wiki --path=DIR import-web --tool-call-id=ID [--slug=SLUG]` | 按 WebFetch tool call ID 精确导入；session 缺省读 `$OPENCODE_SESSION_ID`，也可传 `--session-id=ID` |
 
 ### agent CLI 配置（`wiki enter` 的 backend）
 

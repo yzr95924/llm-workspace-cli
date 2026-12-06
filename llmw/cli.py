@@ -393,6 +393,34 @@ def build_parser() -> argparse.ArgumentParser:
         help="raw Markdown 文件名（缺省从 source 文件名推导；kebab-case）",
     )
 
+    pw_web = wiki_sub.add_parser(
+        "import-web",
+        help="把当前 OpenCode session 的 WebFetch 结果导入 raw/web/（不重新请求网页）",
+        parents=[common],
+    )
+    web_selector = pw_web.add_mutually_exclusive_group(required=True)
+    web_selector.add_argument(
+        "--source",
+        metavar="URL",
+        help="按 WebFetch URL 选择；多个匹配需改用 --tool-call-id",
+    )
+    web_selector.add_argument(
+        "--tool-call-id",
+        metavar="ID",
+        help="按 WebFetch tool call ID 精确选择",
+    )
+    pw_web.add_argument(
+        "--session-id",
+        default=None,
+        metavar="ID",
+        help="OpenCode session ID（缺省读 $OPENCODE_SESSION_ID）",
+    )
+    pw_web.add_argument(
+        "--slug",
+        default=None,
+        help="raw 文件名（缺省从 source URL 推导；kebab-case）",
+    )
+
     pw_write = wiki_sub.add_parser(
         "write",
         help="机械字节写操作（log / index / touch / new）",
@@ -529,6 +557,21 @@ def _run_wiki_import_pdf(root: Path, args) -> int:
     )
 
 
+def _run_wiki_import_web(root: Path, args) -> int:
+    from llmw.content import web_import
+
+    return web_import.run(
+        root,
+        web_import.WebImportRequest(
+            source=args.source,
+            tool_call_id=args.tool_call_id,
+            session_id=args.session_id,
+            slug=args.slug,
+        ),
+        as_json=_flag(args, "json"),
+    )
+
+
 def _run_wiki_upgrade(root: Path, args) -> int:
     from llmw.content import upgrade
 
@@ -581,6 +624,7 @@ _WIKI_CONTENT_HANDLERS = {
     "check-fixtures": _run_wiki_check_fixtures,
     "ingest-diff": _run_wiki_ingest_diff,
     "import-pdf": _run_wiki_import_pdf,
+    "import-web": _run_wiki_import_web,
     "upgrade": _run_wiki_upgrade,
     "write": _run_wiki_write,
     "external": _run_wiki_external,

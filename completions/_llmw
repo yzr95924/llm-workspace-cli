@@ -175,6 +175,7 @@ _llmw_wiki() {
         'write:wiki 内容写入编排'
         'external:raw/external 接入 / 重建编排'
         'import-pdf:PDF 转 Markdown 导入 raw/'
+        'import-web:WebFetch 参考快照导入 raw/web/'
     )
     local state ret=1
     _arguments -C \
@@ -311,6 +312,14 @@ _llmw_wiki() {
                     _arguments \
                         '--source=[PDF 本地路径或 http(s) URL]:source:' \
                         '--slug=[raw Markdown 文件名（缺省从 source 推导）]:slug:' \
+                        "${COMMON_OPTS[@]}" && ret=0
+                    ;;
+                import-web)
+                    _arguments \
+                        '(--tool-call-id)--source=[按 WebFetch URL 选择（多个匹配用 tool-call-id）]:source:' \
+                        '(--source)--tool-call-id=[按 WebFetch tool call ID 精确选择]:id:' \
+                        '--session-id=[OpenCode session ID（缺省 $OPENCODE_SESSION_ID）]:id:' \
+                        '--slug=[raw 文件名（缺省从 URL 推导）]:slug:' \
                         "${COMMON_OPTS[@]}" && ret=0
                     ;;
                 write)

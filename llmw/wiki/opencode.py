@@ -4,6 +4,7 @@ import json
 import subprocess
 from pathlib import Path
 from typing import Dict, Optional
+from urllib.parse import urlencode
 
 from llmw.errors import AgentNotFound, OpenCodeRequestFailed, OpenCodeSessionNotFound
 from llmw.wiki.store import find_wiki_root
@@ -69,6 +70,20 @@ def active_sessions() -> Dict[str, dict]:
 def get_session(session_id: str) -> dict:
     response = _api("get", f"/api/session/{session_id}")
     return _response_data(response, f"/api/session/{session_id}")
+
+
+def session_messages(session_id: str, cursor: Optional[str] = None) -> dict:
+    """当前 session 消息页；cursor 为 API 返回的 `cursor.next`。"""
+    endpoint = f"/api/session/{session_id}/message"
+    path = f"{endpoint}?{urlencode({'cursor': cursor})}" if cursor else endpoint
+    response = _api("get", path)
+    data = response.get("data") if isinstance(response, dict) else None
+    if not isinstance(data, list):
+        raise OpenCodeRequestFailed(
+            f"{endpoint} 响应缺少 data 数组",
+            hint="检查 OpenCode 版本是否支持当前 V2 API",
+        )
+    return response
 
 
 def interrupt(session_id: str) -> bool:

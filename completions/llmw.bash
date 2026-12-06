@@ -67,7 +67,7 @@ _llmw() {
 
     local COMMON="--workspace= --json --debug --quiet -q"
     local TOP="init config list status wiki"
-    local WIKI_ACTS="add remove rename show config enter close interrupt stop lint check-fixtures upgrade ingest-diff write external import-pdf"
+    local WIKI_ACTS="add remove rename show config enter close interrupt stop lint check-fixtures upgrade ingest-diff write external import-pdf import-web"
     local WIKI_WRITE_ACTS="log index touch new"
     local WIKI_EXTERNAL_ACTS="add remove list rebuild"
     local WIKI_LINT_SEVERITY="error warn info all"
@@ -227,6 +227,9 @@ _llmw() {
                         ;;
                     import-pdf)
                         COMPREPLY=($(compgen -W "--source= --slug= $COMMON" -- "$cur"))
+                        ;;
+                    import-web)
+                        COMPREPLY=($(compgen -W "--source= --tool-call-id= --session-id= --slug= $COMMON" -- "$cur"))
                         ;;
                     write)
                         # 三段式：write <act> [flags...] 收集第三个位置参数
