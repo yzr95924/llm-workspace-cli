@@ -2,6 +2,7 @@ import { execFile } from "node:child_process"
 import { promisify } from "node:util"
 import { createEffect } from "solid-js"
 import { Plugin } from "@opencode/plugin/tui"
+import { CLIENT_REPORT_TAG, createSerialQueue } from "./plugin-shared.ts"
 
 const execFileAsync = promisify(execFile)
 const pane = process.env.TMUX_PANE
@@ -33,7 +34,7 @@ function openSessions(context) {
 
 async function clearReport(windowId: string) {
   try {
-    await tmux(["set-option", "-w", "-u", "-t", windowId, "@llmw_opencode_client"])
+    await tmux(["set-option", "-w", "-u", "-t", windowId, CLIENT_REPORT_TAG])
   } catch (error) {
     if (!isMissingWindow(error)) throw error
   }
@@ -41,14 +42,7 @@ async function clearReport(windowId: string) {
 
 async function publishReport(windowId: string, report: object) {
   try {
-    await tmux([
-      "set-option",
-      "-w",
-      "-t",
-      windowId,
-      "@llmw_opencode_client",
-      JSON.stringify(report),
-    ])
+    await tmux(["set-option", "-w", "-t", windowId, CLIENT_REPORT_TAG, JSON.stringify(report)])
   } catch (error) {
     if (isMissingWindow(error)) return
     console.error(`[llmw-wiki] failed to report client sessions: ${String(error)}`)
@@ -64,23 +58,22 @@ export default Plugin.define({
     if (!windowId) return
 
     let revision = 0
-    let pending = Promise.resolve()
+    const queue = createSerialQueue()
     const dispose = createEffect(() => {
       const report = {
         current: currentSession(context),
         open: openSessions(context),
       }
       const reportRevision = ++revision
-      const publish = async () => {
+      void queue.enqueue(async () => {
         if (reportRevision !== revision) return
         await publishReport(windowId, report)
-      }
-      pending = pending.then(publish, publish)
+      })
     })
 
     return async () => {
       dispose()
-      await pending
+      await queue.latest()
       await clearReport(windowId)
     }
   },

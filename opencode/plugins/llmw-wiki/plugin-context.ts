@@ -73,6 +73,15 @@ export type PluginContext = {
       }) => void,
     ): Promise<Registration>
   }
+  event: {
+    subscribe(options?: {
+      types?: string[]
+      signal?: AbortSignal
+    }): AsyncIterable<{
+      type: string
+      data?: { sessionID?: string; title?: string }
+    }>
+  }
   tool: {
     transform(callback: (editor: {
       namespace(definition: { name: string; description: string }): void

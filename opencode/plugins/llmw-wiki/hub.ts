@@ -11,15 +11,27 @@ import type {
   ToolDefinition,
   ToolExecutionContext,
 } from "./plugin-context.ts"
+import {
+  METADATA_KEY,
+  WIKI_MARKER,
+  createSerialQueue,
+  isRecord,
+  wikiPrefix,
+  type SerialQueue,
+} from "./plugin-shared.ts"
 
 const WORKSPACE_MARKER = "workspace.toml"
-const WIKI_MARKER = "wiki_metadata.toml"
-const METADATA_KEY = "llmw"
 const HUB_ROLE = "wiki-hub"
 const HUB_INSTRUCTION_KEY = "llmw-wiki-hub"
+const HUB_ID_HASH_LENGTH = 32
 const TOOL_NAMESPACE = "llmw_wiki"
-const LIST_TOOL_ID = "llmw_wiki_list"
-const PREPARE_TOOL_ID = "llmw_wiki_prepare"
+const LIST_TOOL_NAME = "list"
+const PREPARE_TOOL_NAME = "prepare"
+const LIST_TOOL_ID = `${TOOL_NAMESPACE}_${LIST_TOOL_NAME}`
+const PREPARE_TOOL_ID = `${TOOL_NAMESPACE}_${PREPARE_TOOL_NAME}`
+const STATUS_CREATED = "created"
+const STATUS_EXISTING = "existing"
+const STATUS_SELECTION_REQUIRED = "selection-required"
 const CANDIDATE_LIMIT = 5
 const CLI_TIMEOUT_MS = 20_000
 const CLI_MAX_BUFFER = 1_048_576
@@ -46,18 +58,18 @@ type PrepareInput = {
   createNew?: boolean
 }
 
+type WikiTarget = {
+  ctx: PluginContext
+  wiki: string
+  wikiRoot: string
+}
+
 type HubFeature = {
   ready: Promise<void>
   dispose(): Promise<void>
 }
 
-type SerialQueue = <T>(task: () => Promise<T>) => Promise<T>
-
 const execFileAsync = promisify(execFile)
-
-function isRecord(value: unknown): value is JsonRecord {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-}
 
 export function isWikiHub(session: SessionRecord): boolean {
   if (!isRecord(session.metadata) || !isRecord(session.metadata[METADATA_KEY])) {
@@ -66,7 +78,7 @@ export function isWikiHub(session: SessionRecord): boolean {
   return session.metadata[METADATA_KEY].role === HUB_ROLE
 }
 
-export function findWorkspace(directory?: string): string | null {
+function findWorkspace(directory?: string): string | null {
   if (!directory) {
     return null
   }
@@ -84,7 +96,7 @@ export function findWorkspace(directory?: string): string | null {
 }
 
 function hubSessionID(workspaceRoot: string): string {
-  const hash = createHash("sha256").update(workspaceRoot).digest("hex").slice(0, 32)
+  const hash = createHash("sha256").update(workspaceRoot).digest("hex").slice(0, HUB_ID_HASH_LENGTH)
   return `ses_llmw_hub_${hash}`
 }
 
@@ -142,15 +154,6 @@ async function assertHub(
   }
 }
 
-function createSerialQueue() {
-  let pending = Promise.resolve()
-  return <T>(task: () => Promise<T>): Promise<T> => {
-    const result = pending.then(task, task)
-    pending = result.catch(() => {})
-    return result
-  }
-}
-
 async function runLlmwJson(
   args: string[],
   signal: AbortSignal,
@@ -201,71 +204,61 @@ async function listWikis(workspaceRoot: string, signal: AbortSignal): Promise<Js
   return { wikis, warning: result.warning }
 }
 
-function sessionSummary(session: SessionRecord, wiki: string, directory: string) {
+function sessionSummary(session: SessionRecord, target: WikiTarget): JsonRecord {
   return {
-    wiki,
+    wiki: target.wiki,
     sessionID: session.id,
     title: session.title || session.id,
-    directory,
+    directory: target.wikiRoot,
   }
 }
 
-function assertWikiSession(session: SessionRecord, wikiRoot: string): void {
+function assertWikiSession(session: SessionRecord, target: WikiTarget): void {
   if (session.parentID || session.time?.archived) {
     throw new Error(`Session is archived or is a child session: ${session.id}`)
   }
   const directory = session.location?.directory
-  if (!directory || resolve(directory) !== wikiRoot) {
+  if (!directory || resolve(directory) !== target.wikiRoot) {
     throw new Error(`Session is not located at the requested wiki root: ${session.id}`)
   }
 }
 
-async function createTargetSession(
-  ctx: PluginContext,
-  wiki: string,
-  wikiRoot: string,
-): Promise<JsonRecord> {
-  const session = await ctx.session.create({
-    title: `[${wiki}] New session`,
-    location: { directory: wikiRoot },
+function preparedSession(status: string, session: SessionRecord, target: WikiTarget): JsonRecord {
+  assertWikiSession(session, target)
+  return { status, ...sessionSummary(session, target) }
+}
+
+async function createTargetSession(target: WikiTarget): Promise<JsonRecord> {
+  const session = await target.ctx.session.create({
+    title: `${wikiPrefix(target.wiki)}New session`,
+    location: { directory: target.wikiRoot },
   })
-  assertWikiSession(session, wikiRoot)
-  return { status: "created", ...sessionSummary(session, wiki, wikiRoot) }
+  return preparedSession(STATUS_CREATED, session, target)
 }
 
-async function selectedSession(
-  ctx: PluginContext,
-  sessionID: string,
-  wiki: string,
-  wikiRoot: string,
-): Promise<JsonRecord> {
-  const session = await ctx.session.get({ sessionID })
-  assertWikiSession(session, wikiRoot)
-  return { status: "existing", ...sessionSummary(session, wiki, wikiRoot) }
+async function selectedSession(target: WikiTarget, sessionID: string): Promise<JsonRecord> {
+  const session = await target.ctx.session.get({ sessionID })
+  return preparedSession(STATUS_EXISTING, session, target)
 }
 
-async function defaultSession(
-  ctx: PluginContext,
-  wiki: string,
-  wikiRoot: string,
-): Promise<JsonRecord> {
-  const page = await ctx.session.list({
-    directory: wikiRoot,
+async function defaultSession(target: WikiTarget): Promise<JsonRecord> {
+  const page = await target.ctx.session.list({
+    directory: target.wikiRoot,
     archived: false,
     parentID: null,
     order: "desc",
     limit: CANDIDATE_LIMIT,
   })
   if (page.data.length === 0) {
-    return createTargetSession(ctx, wiki, wikiRoot)
+    return createTargetSession(target)
   }
   if (page.data.length === 1) {
-    return { status: "existing", ...sessionSummary(page.data[0], wiki, wikiRoot) }
+    return preparedSession(STATUS_EXISTING, page.data[0], target)
   }
   return {
-    status: "selection-required",
-    wiki,
-    candidates: page.data.map((session) => sessionSummary(session, wiki, wikiRoot)),
+    status: STATUS_SELECTION_REQUIRED,
+    wiki: target.wiki,
+    candidates: page.data.map((session) => sessionSummary(session, target)),
     hasMore: Boolean(page.cursor?.next),
   }
 }
@@ -287,13 +280,14 @@ async function prepareWikiSession(
   if (!existsSync(join(wikiRoot, WIKI_MARKER))) {
     throw new Error(`Wiki metadata is missing: ${wikiRoot}`)
   }
+  const target = { ctx, wiki: input.wiki, wikiRoot }
   let prepared: JsonRecord
   if (input.sessionID) {
-    prepared = await selectedSession(ctx, input.sessionID, input.wiki, wikiRoot)
+    prepared = await selectedSession(target, input.sessionID)
   } else if (input.createNew) {
-    prepared = await createTargetSession(ctx, input.wiki, wikiRoot)
+    prepared = await createTargetSession(target)
   } else {
-    prepared = await defaultSession(ctx, input.wiki, wikiRoot)
+    prepared = await defaultSession(target)
   }
   return { ...prepared, warning: result.warning }
 }
@@ -308,7 +302,7 @@ function createListTool(
   ready: Promise<void>,
 ): ToolDefinition {
   return {
-    name: "list",
+    name: LIST_TOOL_NAME,
     description: "List wikis registered in the current llmw workspace",
     input: { type: "object", properties: {}, additionalProperties: false },
     options: { namespace: TOOL_NAMESPACE },
@@ -337,11 +331,11 @@ function parsePrepareInput(input: unknown): PrepareInput {
 function createPrepareTool(
   ctx: PluginContext,
   workspaceRoot: string,
-  enqueue: SerialQueue,
+  enqueue: SerialQueue["enqueue"],
   ready: Promise<void>,
 ): ToolDefinition {
   return {
-    name: "prepare",
+    name: PREPARE_TOOL_NAME,
     description:
       "Prepare an OpenCode session for one llmw wiki: reuses the only existing session, creates one when none exists, " +
       "lists candidates when several exist; createNew forces a new session and sessionID picks one candidate",
@@ -383,7 +377,7 @@ function createPrepareTool(
 async function registerHubTools(
   ctx: PluginContext,
   workspaceRoot: string,
-  enqueue: SerialQueue,
+  enqueue: SerialQueue["enqueue"],
   ready: Promise<void>,
 ): Promise<Registration> {
   return ctx.tool.transform((editor) => {
@@ -401,12 +395,12 @@ export async function setupWikiHub(ctx: PluginContext): Promise<HubFeature> {
   if (!workspaceRoot) {
     return { ready: Promise.resolve(), dispose: async () => {} }
   }
-  const enqueue = createSerialQueue()
+  const queue = createSerialQueue()
   const ready = ensureWikiHub(ctx, workspaceRoot)
   void ready.catch((error) => {
     console.error(`[llmw-wiki] Hub setup failed: ${String(error)}`)
   })
-  const registration = await registerHubTools(ctx, workspaceRoot, enqueue, ready)
+  const registration = await registerHubTools(ctx, workspaceRoot, queue.enqueue, ready)
   const hook = await ctx.session.hook("context", (event) => {
     if (event.sessionID === hubSessionID(workspaceRoot)) {
       return

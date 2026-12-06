@@ -2,20 +2,19 @@ import { existsSync } from "node:fs"
 import { basename, dirname, join, resolve } from "node:path"
 import { setTimeout as delay } from "node:timers/promises"
 import { isWikiHub, setupWikiHub } from "./hub.ts"
-import type {
-  JsonRecord,
-  PluginContext as PluginContextBase,
-  SessionRecord,
-  SessionUpdate,
-} from "./plugin-context.ts"
+import type { JsonRecord, PluginContext, SessionRecord, SessionUpdate } from "./plugin-context.ts"
+import {
+  METADATA_KEY,
+  WIKI_MARKER,
+  createSerialQueue,
+  isRecord,
+  wikiPrefix,
+} from "./plugin-shared.ts"
 
 const ID = "llmw-wiki"
-const WIKI_MARKER = "wiki_metadata.toml"
-const METADATA_KEY = "llmw"
 const RESYNC_DELAY_MS = 1000
 const EVENT_TYPES = ["session.created", "session.renamed", "session.moved"]
-
-type SyncMode = "preview" | "apply"
+const MANAGED_KEYS = ["wiki", "wikiRoot", "prefix"] as const
 
 type WikiInfo = {
   name: string
@@ -23,43 +22,18 @@ type WikiInfo = {
   prefix: string
 }
 
-type SyncChange = {
-  sessionID: string
-  wiki: string
-  title: string
-}
-
 type SyncError = {
   sessionID: string
   message: string
 }
 
-export type SyncResult = {
-  checked: number
+type SyncPreview = {
   planned: number
-  applied: number
   failed: number
-  changes: SyncChange[]
   errors: SyncError[]
 }
 
-type PluginContext = PluginContextBase & {
-  event: {
-    subscribe(options?: {
-      types?: string[]
-      signal?: AbortSignal
-    }): AsyncIterable<{
-      type: string
-      data?: { sessionID?: string; title?: string }
-    }>
-  }
-}
-
-function isRecord(value: unknown): value is JsonRecord {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-}
-
-export function findWiki(directory?: string | null): WikiInfo | null {
+function findWiki(directory?: string | null): WikiInfo | null {
   if (!directory) {
     return null
   }
@@ -67,7 +41,7 @@ export function findWiki(directory?: string | null): WikiInfo | null {
   for (;;) {
     if (existsSync(join(current, WIKI_MARKER))) {
       const name = basename(current)
-      return { name, root: current, prefix: `[${name}] ` }
+      return { name, root: current, prefix: wikiPrefix(name) }
     }
     const parent = dirname(current)
     if (parent === current) {
@@ -89,25 +63,17 @@ function previousPrefix(session: SessionRecord): string {
   return typeof managed?.prefix === "string" ? managed.prefix : ""
 }
 
+function managedFields(wiki: WikiInfo): JsonRecord {
+  return { wiki: wiki.name, wikiRoot: wiki.root, prefix: wiki.prefix }
+}
+
 function mergeWikiMetadata(metadata: unknown, wiki: WikiInfo): JsonRecord {
   const current = isRecord(metadata) ? metadata : {}
   const managed = isRecord(current[METADATA_KEY]) ? current[METADATA_KEY] : {}
-  return {
-    ...current,
-    [METADATA_KEY]: {
-      ...managed,
-      wiki: wiki.name,
-      wikiRoot: wiki.root,
-      prefix: wiki.prefix,
-    },
-  }
+  return { ...current, [METADATA_KEY]: { ...managed, ...managedFields(wiki) } }
 }
 
-export function titleWithWikiPrefix(
-  title: string,
-  wiki: WikiInfo,
-  previous: string,
-): string {
+function titleWithWikiPrefix(title: string, wiki: WikiInfo, previous: string): string {
   if (title.startsWith(wiki.prefix)) {
     return title
   }
@@ -116,19 +82,19 @@ export function titleWithWikiPrefix(
 }
 
 function metadataNeedsUpdate(current: unknown, desired: JsonRecord): boolean {
-  if (!isRecord(current) || !isRecord(current[METADATA_KEY])) {
+  const managed = isRecord(current) && isRecord(current[METADATA_KEY]) ? current[METADATA_KEY] : null
+  if (!managed) {
     return true
   }
-  const managed = current[METADATA_KEY]
-  return (["wiki", "wikiRoot", "prefix"] as const).some((key) => managed[key] !== desired.llmw![key])
+  const desiredManaged = desired[METADATA_KEY] as JsonRecord
+  return MANAGED_KEYS.some((key) => managed[key] !== desiredManaged[key])
 }
 
-export function wikiUpdateFor(session: SessionRecord): (SessionUpdate & { wiki: WikiInfo }) | null {
+function wikiUpdateFor(
+  session: SessionRecord,
+  wiki: WikiInfo,
+): (SessionUpdate & { wiki: WikiInfo }) | null {
   if (isWikiHub(session)) {
-    return null
-  }
-  const wiki = findWiki(session.location?.directory)
-  if (!wiki) {
     return null
   }
   const metadata = mergeWikiMetadata(session.metadata, wiki)
@@ -143,7 +109,7 @@ export function wikiUpdateFor(session: SessionRecord): (SessionUpdate & { wiki: 
   return Object.keys(update).length ? { ...update, wiki } : null
 }
 
-export function cleanupAfterMove(session: SessionRecord): SessionUpdate | null {
+function cleanupAfterMove(session: SessionRecord): SessionUpdate | null {
   if (isWikiHub(session)) {
     return null
   }
@@ -163,80 +129,60 @@ export function cleanupAfterMove(session: SessionRecord): SessionUpdate | null {
   return update
 }
 
-function createSerialQueue() {
-  let pending = Promise.resolve()
-  return <T>(task: () => Promise<T>): Promise<T> => {
-    const result = pending.then(task, task)
-    pending = result.catch(() => {})
-    return result
-  }
+function updateForMovedSession(session: SessionRecord): (SessionUpdate & { wiki?: WikiInfo }) | null {
+  const wiki = findWiki(session.location?.directory)
+  return wiki ? wikiUpdateFor(session, wiki) : cleanupAfterMove(session)
 }
 
-async function applyUpdate(
+async function writeUpdate(
   ctx: PluginContext,
   session: SessionRecord,
-  update: (SessionUpdate & { wiki?: WikiInfo }) | null,
-  mode: SyncMode,
-): Promise<SyncChange | null> {
-  if (!update) {
-    return null
-  }
-  const change = {
-    sessionID: session.id,
-    wiki: update.wiki?.name ?? "",
-    title: update.title ?? session.title ?? "",
-  }
-  if (mode === "apply") {
-    const { wiki, ...changes } = update
-    await ctx.session.update({ sessionID: session.id, ...changes })
-    console.log(`[llmw-wiki] updated session=${session.id} wiki=${wiki?.name ?? ""}`)
-  }
-  return change
+  update: SessionUpdate & { wiki?: WikiInfo },
+): Promise<void> {
+  const { wiki, ...changes } = update
+  await ctx.session.update({ sessionID: session.id, ...changes })
+  console.log(`[llmw-wiki] updated session=${session.id} wiki=${wiki?.name ?? ""}`)
 }
 
 async function reconcileSession(
   ctx: PluginContext,
   sessionID: string,
-  mode: SyncMode,
   eventTitle?: string,
-): Promise<SyncChange | null> {
+): Promise<void> {
   const session = await ctx.session.get({ sessionID })
   const candidate = eventTitle === undefined ? session : { ...session, title: eventTitle }
-  return applyUpdate(ctx, session, wikiUpdateFor(candidate), mode)
-}
-
-async function reconcileMovedSession(
-  ctx: PluginContext,
-  sessionID: string,
-  mode: SyncMode,
-): Promise<SyncChange | null> {
-  const session = await ctx.session.get({ sessionID })
-  return applyUpdate(ctx, session, wikiUpdateFor(session) ?? cleanupAfterMove(session), mode)
-}
-
-export async function syncAllSessions(ctx: PluginContext, mode: SyncMode): Promise<SyncResult> {
-  const result: SyncResult = {
-    checked: 0,
-    planned: 0,
-    applied: 0,
-    failed: 0,
-    changes: [],
-    errors: [],
+  const wiki = findWiki(candidate.location?.directory)
+  if (!wiki) {
+    return
   }
+  const update = wikiUpdateFor(candidate, wiki)
+  if (update) {
+    await writeUpdate(ctx, session, update)
+  }
+}
+
+async function reconcileMovedSession(ctx: PluginContext, sessionID: string): Promise<void> {
+  const session = await ctx.session.get({ sessionID })
+  const update = updateForMovedSession(session)
+  if (update) {
+    await writeUpdate(ctx, session, update)
+  }
+}
+
+async function previewAllSessions(ctx: PluginContext): Promise<SyncPreview> {
+  const preview: SyncPreview = { planned: 0, failed: 0, errors: [] }
   let cursor: string | undefined
   for (;;) {
     const page = await ctx.session.list({ limit: 100, ...(cursor ? { cursor } : {}) })
     for (const session of page.data) {
-      result.checked += 1
       try {
-        const change = await reconcileSession(ctx, session.id, mode)
-        if (change) {
-          result.changes.push(change)
-          result[mode === "preview" ? "planned" : "applied"] += 1
+        const wiki = findWiki(session.location?.directory)
+        if (wiki && wikiUpdateFor(session, wiki)) {
+          preview.planned += 1
         }
       } catch (error) {
-        result.failed += 1
-        result.errors.push({ sessionID: session.id, message: String(error) })
+        preview.failed += 1
+        preview.errors.push({ sessionID: session.id, message: String(error) })
       }
     }
     cursor = page.cursor?.next ?? undefined
@@ -244,15 +190,24 @@ export async function syncAllSessions(ctx: PluginContext, mode: SyncMode): Promi
       break
     }
   }
-  return result
+  return preview
 }
 
-async function consumeEvents(
-  ctx: PluginContext,
-  reconcile: (sessionID: string, title?: string) => Promise<SyncChange | null>,
-  reconcileMoved: (sessionID: string) => Promise<SyncChange | null>,
-  signal: AbortSignal,
-): Promise<void> {
+async function reportMissedSessions(ctx: PluginContext): Promise<void> {
+  try {
+    const preview = await previewAllSessions(ctx)
+    if (preview.planned || preview.failed) {
+      console.warn(
+        `[llmw-wiki] events may have been missed; preview planned=${preview.planned} failed=${preview.failed} errors=${JSON.stringify(preview.errors)}`,
+      )
+    }
+  } catch (error) {
+    console.error(`[llmw-wiki] reconnect preview failed: ${String(error)}`)
+  }
+}
+
+async function consumeEvents(ctx: PluginContext, signal: AbortSignal): Promise<void> {
+  const queue = createSerialQueue()
   while (!signal.aborted) {
     try {
       for await (const event of ctx.event.subscribe({ types: EVENT_TYPES, signal })) {
@@ -261,9 +216,9 @@ async function consumeEvents(
           continue
         }
         if (event.type === "session.moved") {
-          await reconcileMoved(sessionID)
-        } else if (EVENT_TYPES.includes(event.type)) {
-          await reconcile(sessionID, event.data?.title)
+          await queue.enqueue(() => reconcileMovedSession(ctx, sessionID))
+        } else {
+          await queue.enqueue(() => reconcileSession(ctx, sessionID, event.data?.title))
         }
       }
     } catch (error) {
@@ -275,16 +230,7 @@ async function consumeEvents(
     if (signal.aborted) {
       return
     }
-    try {
-      const preview = await syncAllSessions(ctx, "preview")
-      if (preview.planned || preview.failed) {
-        console.warn(
-          `[llmw-wiki] events may have been missed; preview planned=${preview.planned} failed=${preview.failed} errors=${JSON.stringify(preview.errors)}`,
-        )
-      }
-    } catch (error) {
-      console.error(`[llmw-wiki] reconnect preview failed: ${String(error)}`)
-    }
+    await reportMissedSessions(ctx)
     try {
       await delay(RESYNC_DELAY_MS, undefined, { signal })
     } catch (error) {
@@ -300,13 +246,7 @@ export default {
   id: ID,
   async setup(ctx: PluginContext) {
     const controller = new AbortController()
-    const enqueue = createSerialQueue()
-    const events = consumeEvents(
-      ctx,
-      (sessionID, title) => enqueue(() => reconcileSession(ctx, sessionID, "apply", title)),
-      (sessionID) => enqueue(() => reconcileMovedSession(ctx, sessionID, "apply")),
-      controller.signal,
-    ).catch((error) => {
+    const events = consumeEvents(ctx, controller.signal).catch((error) => {
       console.error(`[llmw-wiki] event loop stopped: ${String(error)}`)
     })
     let disposeHub = async () => {}
@@ -314,6 +254,7 @@ export default {
       const hub = await setupWikiHub(ctx)
       disposeHub = hub.dispose
     } catch (error) {
+      // Keep title sync running when the Hub cannot register: only the llmw_wiki tools are lost.
       console.error(`[llmw-wiki] Hub registration failed: ${String(error)}`)
     }
     return async () => {

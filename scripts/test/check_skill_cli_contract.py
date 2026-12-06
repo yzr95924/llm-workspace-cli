@@ -939,10 +939,12 @@ def main():  # pylint: disable=too-many-branches
                 "rename 须三方同 commit 同步".format(_label, _rel(_p), _env)
             )
 
+    _plugin = REPO / "opencode" / "plugins" / "llmw-wiki"
+
     # TUI 客户端报告标签名钉住：TypeScript 写入端与 Python 读取端必须共用同一常量值。
     _client_tag = "@llmw_opencode_client"
     for _label, _p in (
-        ("TUI 写入", REPO / "opencode" / "plugins" / "llmw-wiki" / "tui.ts"),
+        ("插件共享常量", _plugin / "plugin-shared.ts"),
         ("tmux 读取", REPO / "llmw" / "wiki" / "byobu.py"),
     ):
         stats["enum_pins"] += 1
@@ -952,19 +954,42 @@ def main():  # pylint: disable=too-many-branches
                     _label, _rel(_p), _client_tag
                 )
             )
+    stats["enum_pins"] += 1
+    if "CLIENT_REPORT_TAG" not in _read(_plugin / "tui.ts"):
+        errors.append(
+            "[client-tag] TUI 写入（{}）未引用 `CLIENT_REPORT_TAG`——"
+            "标签值只存共享常量".format(_rel(_plugin / "tui.ts"))
+        )
 
-    # wiki 元数据文件名跨 Python store、server 插件和独立 sync 脚本必须一致。
+    # wiki 元数据文件名跨 Python store、插件共享常量和独立 sync 脚本必须一致。
     _metadata_marker = '"wiki_metadata.toml"'
     for _label, _p in (
         ("store 常量", REPO / "llmw" / "wiki" / "store.py"),
-        ("server 插件", REPO / "opencode" / "plugins" / "llmw-wiki" / "index.ts"),
-        ("独立 sync 脚本", REPO / "opencode" / "plugins" / "llmw-wiki" / "sync.py"),
+        ("插件共享常量", _plugin / "plugin-shared.ts"),
+        ("独立 sync 脚本", _plugin / "sync.py"),
     ):
         stats["enum_pins"] += 1
         if _metadata_marker not in _read(_p):
             errors.append(
                 "[metadata-marker] {}（{}）缺 `{}`——wiki 元数据文件名须同步".format(
                     _label, _rel(_p), _metadata_marker
+                )
+            )
+
+    # 会话元数据键、Hub 角色值和标题前缀格式在 TypeScript 与 Python 两份规则实现里必须一致。
+    for _label, _pattern, _p in (
+        ("元数据键 TS", '"llmw"', _plugin / "plugin-shared.ts"),
+        ("元数据键 sync 脚本", '"llmw"', _plugin / "sync.py"),
+        ("Hub 角色 hub.ts", '"wiki-hub"', _plugin / "hub.ts"),
+        ("Hub 角色 sync 脚本", '"wiki-hub"', _plugin / "sync.py"),
+        ("标题前缀 TS", r"`\[\$\{\w+\}\] `", _plugin / "plugin-shared.ts"),
+        ("标题前缀 sync 脚本", r'f"\[\{\w+(\.\w+)*\}\] "', _plugin / "sync.py"),
+    ):
+        stats["enum_pins"] += 1
+        if not re.search(_pattern, _read(_p)):
+            errors.append(
+                "[plugin-rule] {}（{}）缺 `{}`——两份标题规则实现须同步".format(
+                    _label, _rel(_p), _pattern
                 )
             )
 

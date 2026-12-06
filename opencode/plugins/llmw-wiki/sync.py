@@ -11,9 +11,11 @@ from urllib.parse import quote, urlencode
 WIKI_MARKER = "wiki_metadata.toml"
 METADATA_KEY = "llmw"
 HUB_ROLE = "wiki-hub"
+MANAGED_KEYS = ("wiki", "wikiRoot", "prefix")
 SyncMode = Literal["preview", "apply"]
 
 
+# Mirror index.ts (findWiki through cleanupAfterMove); change both sides together.
 def find_wiki(directory):
     if not directory:
         return None
@@ -49,17 +51,34 @@ def title_with_wiki_prefix(title, wiki, previous):
     return f"{wiki['prefix']}{base}" if base else ""
 
 
+def managed_fields(wiki):
+    return {"wiki": wiki["name"], "wikiRoot": wiki["root"], "prefix": wiki["prefix"]}
+
+
+def merge_wiki_metadata(metadata, wiki):
+    current = metadata if isinstance(metadata, dict) else {}
+    managed = (
+        current.get(METADATA_KEY) if isinstance(current.get(METADATA_KEY), dict) else {}
+    )
+    return {**current, METADATA_KEY: {**managed, **managed_fields(wiki)}}
+
+
 def metadata_needs_update(current, desired):
     if not isinstance(current, dict) or not isinstance(current.get(METADATA_KEY), dict):
         return True
     managed = current[METADATA_KEY]
-    return any(
-        managed.get(key) != desired[METADATA_KEY][key]
-        for key in ("wiki", "wikiRoot", "prefix")
-    )
+    expected = desired[METADATA_KEY]
+    return any(managed.get(key) != expected[key] for key in MANAGED_KEYS)
+
+
+def is_hub(session):
+    managed = managed_metadata(session)
+    return bool(managed) and managed.get("role") == HUB_ROLE
 
 
 def cleanup_after_move(session):
+    if is_hub(session):
+        return None
     managed = managed_metadata(session)
     if not managed:
         return None
@@ -71,32 +90,13 @@ def cleanup_after_move(session):
     metadata = copy.deepcopy(session["metadata"])
     metadata.pop(METADATA_KEY, None)
     changes["metadata"] = metadata
-    return "", changes
+    return changes
 
 
-def update_for(session):
-    managed = managed_metadata(session)
-    if managed and managed.get("role") == HUB_ROLE:
+def wiki_update_for(session, wiki):
+    if is_hub(session):
         return None
-    wiki = find_wiki(session.get("location", {}).get("directory"))
-    if not wiki:
-        return cleanup_after_move(session)
-    metadata = (
-        copy.deepcopy(session.get("metadata"))
-        if isinstance(session.get("metadata"), dict)
-        else {}
-    )
-    managed = (
-        metadata.get(METADATA_KEY)
-        if isinstance(metadata.get(METADATA_KEY), dict)
-        else {}
-    )
-    metadata[METADATA_KEY] = {
-        **managed,
-        "wiki": wiki["name"],
-        "wikiRoot": wiki["root"],
-        "prefix": wiki["prefix"],
-    }
+    metadata = merge_wiki_metadata(session.get("metadata"), wiki)
     title = title_with_wiki_prefix(
         session.get("title") or "", wiki, previous_prefix(session)
     )
@@ -105,7 +105,14 @@ def update_for(session):
         changes["title"] = title
     if metadata_needs_update(session.get("metadata"), metadata):
         changes["metadata"] = metadata
-    return (wiki["name"], changes) if changes else None
+    return {**changes, "wiki": wiki["name"]} if changes else None
+
+
+def plan_for(session):
+    wiki = find_wiki(session.get("location", {}).get("directory"))
+    if not wiki:
+        return cleanup_after_move(session)
+    return wiki_update_for(session, wiki)
 
 
 def api(method, path, body=None):
@@ -151,14 +158,14 @@ def sync(mode: SyncMode):
                 if mode == "apply"
                 else snapshot
             )
-            change = update_for(session)
-            if not change:
+            plan = plan_for(session)
+            if not plan:
                 continue
-            wiki, changes = change
+            changes = {key: value for key, value in plan.items() if key != "wiki"}
             result["changes"].append(
                 {
                     "sessionID": session_id,
-                    "wiki": wiki,
+                    "wiki": plan.get("wiki", ""),
                     "title": changes.get("title", session.get("title") or ""),
                 }
             )
