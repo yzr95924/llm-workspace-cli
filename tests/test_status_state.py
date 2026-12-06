@@ -5,6 +5,7 @@ import subprocess
 
 import pytest
 
+from llmw import WIKI_FORMAT_VERSION, __version__
 from llmw.errors import (
     ByobuCommandFailed,
     OpenCodeRequestFailed,
@@ -16,6 +17,7 @@ from llmw.wiki.status import (
     _classify_state,
     _rows_for_frontend,
     _state_sorted,
+    print_view,
     view_exit_code,
 )
 
@@ -169,6 +171,27 @@ def test_build_view_without_reports_skips_server(monkeypatch):
     assert view["server_error"] is None
     assert view["sessions"][0]["state"] == "unreported"
     assert "_client_report" in frontends[0]
+
+
+# Goal: Cover installed CLI and supported wiki format reporting.
+# Case: text and JSON views rendered from the same status snapshot.
+# Checks: both outputs expose both versions.
+def test_print_view_reports_versions(capsys):
+    view = build_view([])
+    assert view["cli_version"] == __version__
+    assert view["wiki_format_version"] == WIKI_FORMAT_VERSION
+
+    print_view(view, as_json=False)
+    text_lines = capsys.readouterr().out.splitlines()
+    assert any(line.split() == ["CLI", __version__] for line in text_lines)
+    assert any(
+        line.split() == ["WIKI_FORMAT", WIKI_FORMAT_VERSION] for line in text_lines
+    )
+
+    print_view(view, as_json=True)
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["cli_version"] == __version__
+    assert payload["wiki_format_version"] == WIKI_FORMAT_VERSION
 
 
 # Goal: Cover server failure without false idle states.

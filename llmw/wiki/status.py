@@ -1,4 +1,4 @@
-"""llmw status — 分别展示 tmux 前端与客户端当前关联的 OpenCode session。
+"""llmw status — 展示 CLI / Wiki Format 版本、tmux 前端与客户端当前关联的 OpenCode session。
 
 tmux 窗口表是前端真源；@llmw_opencode_client 是 TUI 插件写入的临时报告。
 server 提供执行状态；两者只在展示层组合，不建立持久 session 映射。
@@ -11,7 +11,7 @@ import time
 from pathlib import Path
 from typing import Dict, List, Optional
 
-from llmw import textutil
+from llmw import WIKI_FORMAT_VERSION, __version__, textutil
 from llmw.errors import LlmwError, OpenCodeRequestFailed, OpenCodeSessionNotFound
 from llmw.wiki import byobu, opencode
 
@@ -177,6 +177,16 @@ def _session_cells(rows: List[Dict]) -> List[Dict]:
     return cells
 
 
+def _print_versions(view: Dict) -> None:
+    headers = {"component": "COMPONENT", "version": "VERSION"}
+    rows = [
+        {"component": "CLI", "version": view["cli_version"]},
+        {"component": "WIKI_FORMAT", "version": view["wiki_format_version"]},
+    ]
+    _print_table("VERSIONS", headers, rows)
+    print(file=sys.stdout)
+
+
 def _render_status(view: Dict) -> None:
     frontend_headers = {
         "window": "WINDOW",
@@ -194,6 +204,7 @@ def _render_status(view: Dict) -> None:
         "state": "SESSION",
         "title": "TITLE",
     }
+    _print_versions(view)
     _print_table("FRONTENDS", frontend_headers, _frontend_cells(view["frontends"]))
     print(file=sys.stdout)
     _print_table("OPENCODE SESSIONS", session_headers, _session_cells(view["sessions"]))
@@ -362,6 +373,8 @@ def build_view(frontends: List[Dict]) -> Dict:
         )
     errors = [server_error] + list(session_data["errors"].values())
     return {
+        "cli_version": __version__,
+        "wiki_format_version": WIKI_FORMAT_VERSION,
         "frontends": public_frontends,
         "sessions": sessions,
         "server_error": "; ".join(dict.fromkeys(errors)) or None,

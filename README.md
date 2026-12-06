@@ -57,7 +57,7 @@ llmw wiki --name=llm-systems remove --purge --yes
 | `llmw init [--path=PATH]` | 初始化 workspace；默认 `~/yzr-llm-wiki-workspace`。已有 workspace 重跑只补缺失的共享记忆文件，不覆盖既有内容 |
 | `llmw config [get\|set\|unset] [KEY] [VALUE]` | 读写 `workspace.toml` / `workspace_local.toml`；无参数 + TTY 进交互模式，非 TTY 打印字段列表 |
 | `llmw list [--tag=TAG]...` | 列出 wiki（`--tag` 可重复，AND 关系）；GIT 列 = 整目录未提交状态（`dirty` / `clean` / `-` 非 git 或无法判定） |
-| `llmw status [--json] [--tmux]` | 分别查看 tmux 前端与客户端关联的 OpenCode session；`--tmux` 只输出前端计数 |
+| `llmw status [--json] [--tmux]` | 查看版本、tmux 前端及客户端关联的 OpenCode session；`--tmux` 只输出前端计数 |
 
 ### wiki 级
 
@@ -119,14 +119,16 @@ Mobile 把回复里的 sessionID 渲染成可点击的会话引用，点击即�
   `@llmw_opencode_client`；该标签是临时报告，不是持久 session 账本。
 - 非 llmw 窗口不会被 TUI 插件打标；插件未加载或尚未上报时，`status` 显示 `unreported`。
 
-`llmw status` 分两部分展示：
+`llmw status` 分三部分展示：
 
+- `VERSIONS`：当前 CLI 版本与 skill 支持的 Wiki Format 版本；后者可与 wiki 根 `AGENTS.md` 的
+  `Wiki Format 版本` 比较，落后时走 format 升级流程
 - `FRONTENDS`：tmux 窗口及其 `open/shell/dead` 状态，不再从屏幕文本推断 agent 状态。
 - `OPENCODE SESSIONS`：每个客户端当前聚焦和已打开的 session；执行状态来自 server API。
   客户端切到其他项目时标记 `external` 并显示实际目录。
 
-`--json` 输出 `frontends`、`sessions` 和 `server_error` 三个字段。server 查询失败时仍保留
-tmux 输出，session 标为 `unavailable`，命令退出码为 2。
+`--json` 输出 `cli_version`、`wiki_format_version`、`frontends`、`sessions` 和 `server_error`
+五个字段。server 查询失败时仍保留 tmux 输出，session 标为 `unavailable`，命令退出码为 2。
 
 ### 启动模式（enter）/ 窗口模式（status / close）
 
