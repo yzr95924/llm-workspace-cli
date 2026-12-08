@@ -104,6 +104,12 @@ FINDINGS = {
         "frontmatter 闭合 `---` 与正文粘连（如 `---# 标题`）——定界符失效、整页不渲染",
         "手动 Edit 在闭合 `---` 后补换行",
     ),
+    "frontmatter-invalid-value": FindingSpec(
+        "error",
+        'frontmatter 字段值不是标准 YAML 能正确读取的标量 / 列表（引号未配对、`\\` 后不是 `\\` 或 `"`、'
+        "裸值含 `: ` 或注释符 `#`、`[…]` 未闭合）——标准解析器报错或读出不同的值，页面不渲染或与 index 不一致",
+        '手动 Edit 修正该字段：字符串用双引号包住，内层 `"` 写成 `\\"`、`\\` 写成 `\\\\`（`write new` 自动转义）',
+    ),
     "index-entry-wrong-section": FindingSpec(
         "error",
         "index.md 条目落在与页 type 不符的 `##` 类别段",

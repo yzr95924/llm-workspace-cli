@@ -28,7 +28,7 @@ from llmw.content.external_anchor import (
 )
 from llmw.content.external_anchor import load as load_anchor
 from llmw.content.findings import severity_of as _severity_of
-from llmw.content.ingest_diff import parse_frontmatter_simple
+from llmw.content.ingest_diff import FRONTMATTER_KV_RE, FRONTMATTER_RE, parse_frontmatter_simple
 from llmw.content.log_format import (
     LOG_LINE_RE,
     LOG_RETENTION_LIMIT,
@@ -503,6 +503,79 @@ def check_frontmatter_structure(wiki_root: Path) -> List[str]:
                 f"frontmatter-no-blank-line: {rel} 闭合 `---` 与正文之间缺空行"
                 "（frontmatter 后应空一行再接正文，见 page-templates.md）"
             )
+    return findings
+
+
+def _scan_quoted_scalar(value: str, quote: str) -> str:
+    """引号标量扫描：返回问题描述，合法返回空串。
+
+    双引号内 `\\` 只允许后接 `\\` 或 `\"`（`write new` 会生成的全部形态）——其余转义要么被标准
+    解析器拒绝，要么悄悄变成换行 / 制表符而 CLI 原样保留；单引号内 `''` 是转义。
+    """
+    i = 1
+    while i < len(value):
+        char = value[i]
+        if quote == '"' and char == "\\":
+            next_char = value[i + 1 : i + 2]
+            if next_char not in ("\\", '"'):
+                return f"含不支持的转义 `\\{next_char}`"
+            i += 2
+            continue
+        if char == quote:
+            if quote == "'" and value[i + 1 : i + 2] == "'":
+                i += 2
+                continue
+            if value[i + 1 :].strip():
+                return "的引号提前闭合，其后还有内容"
+            return ""
+        i += 1
+    return "的引号未闭合"
+
+
+def _scan_frontmatter_value(val: str) -> str:
+    """单行 `key: value` 的值能否被标准 YAML 正确读取：返回问题描述，合法返回空串。"""
+    if not val:
+        return ""
+    if val[0] in "\"'":
+        return _scan_quoted_scalar(val, val[0])
+    if val[0] in "[{":
+        return "" if val[-1] in "]}" else "的 `[…]` / `{…}` 未闭合或其后有多余内容"
+    if ": " in val:
+        return "是裸值但含 `: `"
+    if val.startswith("#") or " #" in val:
+        return "是裸值但以 `#` 开头或含 ` #`（其后会被当成注释）"
+    return ""
+
+
+def check_frontmatter_values(wiki_root: Path) -> List[str]:
+    """frontmatter 字段值的 YAML 合法性：引号配对 / 转义 / 裸值结构 / 列表闭合。
+
+    parse_frontmatter_simple 只按行取值不校验语法，手改出坏值时其余检查照样全绿，
+    页面在标准渲染器上却不渲染或读出不同的值——与 check_frontmatter_structure 同为兜底。
+    """
+    findings = []  # type: List[str]
+    pages = find_md_files(wiki_root)
+    candidates = []  # type: List[Path]
+    for sub in PAGE_BUCKETS:
+        candidates.extend(pages[sub])
+    for p in candidates:
+        if not p.is_file():
+            continue
+        text = p.read_text(encoding="utf-8", errors="replace")
+        block = FRONTMATTER_RE.match(text)
+        if block is None:
+            continue
+        rel = p.relative_to(wiki_root).as_posix()
+        for raw in block.group(1).split("\n"):
+            kv_match = FRONTMATTER_KV_RE.match(raw.rstrip())
+            if kv_match is None:
+                continue
+            problem = _scan_frontmatter_value(kv_match.group(2))
+            if problem:
+                findings.append(
+                    f"frontmatter-invalid-value: {rel} `{kv_match.group(1)}` 值{problem}"
+                    f"（当前: `{kv_match.group(2)[:60]}`）"
+                )
     return findings
 
 
@@ -1531,6 +1604,7 @@ def run(
         info_notes.append(raw_skip)
     all_findings.extend(check_frontmatter(wiki_root))
     all_findings.extend(check_frontmatter_structure(wiki_root))
+    all_findings.extend(check_frontmatter_values(wiki_root))
     all_findings.extend(check_link_integrity(wiki_root))
     all_findings.extend(check_index_coverage(wiki_root))
     all_findings.extend(check_index_section_placement(wiki_root))

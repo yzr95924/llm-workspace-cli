@@ -20,6 +20,16 @@ from llmw.content.log_format import LOG_INGEST_RE, parse_date_or_datetime, parse
 # 简易 YAML frontmatter 解析（不依赖 pyyaml，避免 setup 阶段的依赖膨胀）
 # 支持最常见的 key: value 形式（含数组、字符串）
 FRONTMATTER_RE = re.compile(r"^---\n(.*?)\n---", re.DOTALL)
+FRONTMATTER_KV_RE = re.compile(r"^([A-Za-z_][A-Za-z0-9_-]*):\s*(.*)$")
+_DOUBLE_QUOTE_ESCAPE_RE = re.compile(r"\\([\"\\])")
+
+
+def _unquote_scalar(val: str) -> str:
+    """带引号的标量取值：双引号还原 `\\` 与 `\"`，单引号还原 `''`；其余形态只剥首尾引号。"""
+    if len(val) >= 2 and val[0] == val[-1] and val[0] in "\"'":
+        inner = val[1:-1]
+        return inner.replace("''", "'") if val[0] == "'" else _DOUBLE_QUOTE_ESCAPE_RE.sub(r"\1", inner)
+    return val.strip("\"'")
 
 
 def parse_frontmatter_simple(text: str) -> Dict:
@@ -61,7 +71,7 @@ def parse_frontmatter_simple(text: str) -> Dict:
             result[pending_key] = ""
             pending_key = None
         _flush_list()
-        kv_match = re.match(r"^([A-Za-z_][A-Za-z0-9_-]*):\s*(.*)$", line)
+        kv_match = FRONTMATTER_KV_RE.match(line)
         if not kv_match:
             continue
         key = kv_match.group(1)
@@ -78,7 +88,7 @@ def parse_frontmatter_simple(text: str) -> Dict:
                 items = [x.strip().strip("\"'") for x in inner.split(",")]
                 result[key] = items
         else:
-            result[key] = val.strip("\"'")
+            result[key] = _unquote_scalar(val)
     if pending_key is not None:
         result[pending_key] = ""
     _flush_list()
