@@ -213,6 +213,49 @@ def _split_section_body(section_lines):
     return section_lines[first : last + 1], first > 0, last < len(section_lines) - 1
 
 
+def _insert_index_entry(lines, section, entry, title):
+    """把 entry 按标题序插进 `## section` 段的内容行并返回新行列表；没有该段返 None"""
+    in_section = False
+    seen_target = False
+    target_idx = None
+    section_lines = []
+    out = []
+    for line in lines:
+        m = _SECTION_RE.match(line.strip())
+        if m:
+            if in_section:
+                in_section = False
+            out.append(line)
+            in_section = m.group(1).strip() == section
+            if in_section:
+                seen_target = True
+                target_idx = len(out) - 1
+            continue
+        if in_section:
+            section_lines.append(line)
+        else:
+            out.append(line)
+    if not seen_target:
+        return None
+
+    content_lines, has_leading_blank, has_trailing_blank = _split_section_body(section_lines)
+    entries = [_INDEX_ENTRY_RE.match(ln) for ln in content_lines if _INDEX_ENTRY_RE.match(ln)]
+    if entries:
+        insert_at = content_lines.index(entries[-1].string) + 1
+        for i, m in enumerate(entries):
+            if m.group(1).strip().lower() > title.lower():
+                insert_at = content_lines.index(entries[i].string)
+                break
+        content_lines.insert(insert_at, entry + "\n")
+    else:
+        content_lines = [ln for ln in content_lines if not _PLACEHOLDER_RE.match(ln.strip())]
+        if content_lines and not content_lines[-1].endswith("\n"):
+            content_lines[-1] += "\n"
+        content_lines.append(entry + "\n")
+    section_lines = (["\n"] if has_leading_blank else []) + content_lines + (["\n"] if has_trailing_blank else [])
+    return out[: target_idx + 1] + section_lines + out[target_idx + 1 :]
+
+
 _REVIEWED_STRICT_RE = re.compile(r"^reviewed:[ \t]*true[ \t]*$", re.MULTILINE)
 
 
@@ -229,32 +272,9 @@ def _review_badge(page_text, fm):
     return " ✓ reviewed " + reviewed_at
 
 
-def cmd_index(wiki_root, args):
-    index_path = Path(wiki_root) / "wiki" / "index.md"
-    if not index_path.is_file():
-        return "index-missing: wiki/index.md 不存在", 1
-    rel = _index_page_paths(wiki_root, args.page)
-    if rel is None:
-        return f"index 参数必须是 wiki/ 内的 .md 页：{args.page}", 1
-    link = _index_link_for(rel)
-    text = index_path.read_text(encoding="utf-8", errors="replace")
-
+def _add_index_entry(wiki_root, index_path, text, rel, link):
+    """index add：新增条目或按 frontmatter 刷新既有条目，已一致则跳过"""
     page_path = Path(wiki_root) / rel
-    if args.action == "remove":
-        lines = text.splitlines(keepends=True)
-        out = []
-        removed = False
-        for line in lines:
-            if _index_entry_link(line) == link:
-                removed = True
-                continue
-            out.append(line)
-        if not removed:
-            return f"index 中未找到指向 {link} 的条目", 1
-        atomic_write(index_path, "".join(out))
-        print(f"已从 wiki/index.md 移除 {link} 条目", file=sys.stderr)
-        return None, 0
-
     if not page_path.is_file():
         return f"index add 目标页不存在：{rel}", 1
     page_text = page_path.read_text(encoding="utf-8", errors="replace")
@@ -279,48 +299,10 @@ def cmd_index(wiki_root, args):
             return f"index 已存在指向 {link} 的条目且与 frontmatter 一致，跳过", 0
         lines = [ln for ln in lines if _index_entry_link(ln) != link]
 
-    in_section = False
-    seen_target = False
-    target_idx = None
-    section_lines = []
-    out = []
-    for line in lines:
-        m = _SECTION_RE.match(line.strip())
-        if m:
-            if in_section:
-                in_section = False
-            out.append(line)
-            in_section = m.group(1).strip() == section
-            if in_section:
-                seen_target = True
-                target_idx = len(out) - 1
-            continue
-        if in_section:
-            section_lines.append(line)
-        else:
-            out.append(line)
-    if not seen_target:
+    new_lines = _insert_index_entry(lines, section, entry, title)
+    if new_lines is None:
         return f"wiki/index.md 缺 `## {section}` 类别段（骨架见 page-templates.md#页面规格）", 1
-
-    content_lines, has_leading_blank, has_trailing_blank = _split_section_body(section_lines)
-    entries = [_INDEX_ENTRY_RE.match(ln) for ln in content_lines if _INDEX_ENTRY_RE.match(ln)]
-    if entries:
-        insert_at = content_lines.index(entries[-1].string) + 1
-        for i, m in enumerate(entries):
-            if m.group(1).strip().lower() > title.lower():
-                insert_at = content_lines.index(entries[i].string)
-                break
-        content_lines.insert(insert_at, entry + "\n")
-    else:
-        content_lines = [ln for ln in content_lines if not _PLACEHOLDER_RE.match(ln.strip())]
-        if content_lines and not content_lines[-1].endswith("\n"):
-            content_lines[-1] += "\n"
-        content_lines.append(entry + "\n")
-    section_lines = (["\n"] if has_leading_blank else []) + content_lines + (["\n"] if has_trailing_blank else [])
-    atomic_write(
-        index_path,
-        "".join(out[: target_idx + 1] + section_lines + out[target_idx + 1 :]),
-    )
+    atomic_write(index_path, "".join(new_lines))
     if existing:
         print(
             f"已在 wiki/index.md `## {section}` 段按 frontmatter 刷新 {link} 条目",
@@ -329,6 +311,34 @@ def cmd_index(wiki_root, args):
     else:
         print(f"已在 wiki/index.md `## {section}` 段添加 {link} 条目", file=sys.stderr)
     return None, 0
+
+
+def cmd_index(wiki_root, args):
+    index_path = Path(wiki_root) / "wiki" / "index.md"
+    if not index_path.is_file():
+        return "index-missing: wiki/index.md 不存在", 1
+    rel = _index_page_paths(wiki_root, args.page)
+    if rel is None:
+        return f"index 参数必须是 wiki/ 内的 .md 页：{args.page}", 1
+    link = _index_link_for(rel)
+    text = index_path.read_text(encoding="utf-8", errors="replace")
+
+    if args.action == "remove":
+        lines = text.splitlines(keepends=True)
+        out = []
+        removed = False
+        for line in lines:
+            if _index_entry_link(line) == link:
+                removed = True
+                continue
+            out.append(line)
+        if not removed:
+            return f"index 中未找到指向 {link} 的条目", 1
+        atomic_write(index_path, "".join(out))
+        print(f"已从 wiki/index.md 移除 {link} 条目", file=sys.stderr)
+        return None, 0
+
+    return _add_index_entry(wiki_root, index_path, text, rel, link)
 
 
 def _validate_content_page_path(wiki_root, page_arg):
