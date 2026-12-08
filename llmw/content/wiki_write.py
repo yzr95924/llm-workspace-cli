@@ -204,6 +204,15 @@ def _section_for_entry(lines, entry_line):
     return None
 
 
+def _split_section_body(section_lines):
+    """段 body 拆成 (内容行, 段首有无空行, 段尾有无空行)；全空 body（remove 清空段后的残留）首行归段首、其余归段尾"""
+    non_blank = [position for position, ln in enumerate(section_lines) if ln.strip()]
+    if not non_blank:
+        return [], bool(section_lines), len(section_lines) > 1
+    first, last = non_blank[0], non_blank[-1]
+    return section_lines[first : last + 1], first > 0, last < len(section_lines) - 1
+
+
 _REVIEWED_STRICT_RE = re.compile(r"^reviewed:[ \t]*true[ \t]*$", re.MULTILINE)
 
 
@@ -293,20 +302,21 @@ def cmd_index(wiki_root, args):
     if not seen_target:
         return f"wiki/index.md 缺 `## {section}` 类别段（骨架见 page-templates.md#页面规格）", 1
 
-    entries = [_INDEX_ENTRY_RE.match(ln) for ln in section_lines if _INDEX_ENTRY_RE.match(ln)]
+    content_lines, has_leading_blank, has_trailing_blank = _split_section_body(section_lines)
+    entries = [_INDEX_ENTRY_RE.match(ln) for ln in content_lines if _INDEX_ENTRY_RE.match(ln)]
     if entries:
-        insert_at = len(section_lines)
+        insert_at = content_lines.index(entries[-1].string) + 1
         for i, m in enumerate(entries):
             if m.group(1).strip().lower() > title.lower():
-                insert_at = section_lines.index(entries[i].string)
+                insert_at = content_lines.index(entries[i].string)
                 break
-        section_lines.insert(insert_at, entry + "\n")
+        content_lines.insert(insert_at, entry + "\n")
     else:
-        kept = [ln for ln in section_lines if not _PLACEHOLDER_RE.match(ln.strip())]
-        section_lines = kept
-        if section_lines and not section_lines[-1].endswith("\n"):
-            section_lines[-1] += "\n"
-        section_lines.append(entry + "\n")
+        content_lines = [ln for ln in content_lines if not _PLACEHOLDER_RE.match(ln.strip())]
+        if content_lines and not content_lines[-1].endswith("\n"):
+            content_lines[-1] += "\n"
+        content_lines.append(entry + "\n")
+    section_lines = (["\n"] if has_leading_blank else []) + content_lines + (["\n"] if has_trailing_blank else [])
     atomic_write(
         index_path,
         "".join(out[: target_idx + 1] + section_lines + out[target_idx + 1 :]),
