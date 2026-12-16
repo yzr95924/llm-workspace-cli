@@ -1,4 +1,4 @@
-# Query workflow
+# 查询流程
 
 综合 wiki 内容页与 `discussions/` 草稿回答问题；有归档价值的结论经用户同意后写回 wiki。
 
@@ -19,13 +19,13 @@
      [章节](page-templates.md#矛盾处理)
    - discussions 与 wiki 冲突不按草稿新旧覆盖，交用户裁定；raw 与 wiki 摘要矛盾时
      以 raw 为准并在交付说明提醒用户修正摘要
-   - 引 raw、外部仓或网络事实时用稳定锚点（代码符号 / PDF 章节 / 网页记值加日期）
+   - 引 raw、外部仓或网络事实时的锚点写法见[章节](page-templates.md#写作规则)
 4. 答案本质是对比 / 综合 / 新联系、超过 200 字或涉及 3 个以上 source 页时，提议归档为
    comparison 或 synthesis（附类型、标题与目标路径）；用户明示同意前不建页、不改 index、不记 log
 5. 结论依赖本轮网页调研且用户要求归档时，只导入最终采用的关键网页：先在当前
    OpenCode session 用 WebFetch 取得内容，再按 ingest 流程的
    [章节](ingest-workflow.md#网页参考快照导入)写入 `raw/web/` 并建
-   source 页；搜索摘要、排除项和重复转载不导入。普通问答不写 raw。
+   source 页；搜索摘要、排除项和重复转载不导入。普通问答不写 raw
 6. 同意归档后先读 `wiki/log.md` 最近约 30 行与 `wiki/tags.md`，再建页。
    命令模板（synthesis 同理）：
 

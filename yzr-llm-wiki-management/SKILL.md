@@ -14,7 +14,7 @@ description: |
 - **输入**：wiki 根 = session cwd；cwd 是 wiki 子目录时向上找 `AGENTS.md` +
   `wiki_metadata.toml` 确认根。cwd 不在 wiki 内时读 `$LLM_WIKI_ROOT`；cwd 与 env
   指向不同 wiki 时停下问用户。仍定不了就问用户。
-  wiki 根须含 `AGENTS.md` 与 `wiki_metadata.toml`，否则本 skill 不适用并告知用户。
+  wiki 根须含 `AGENTS.md` 与 `wiki_metadata.toml`，否则本 skill 不适用并告知用户
 - **输出**：写操作更新 wiki/ 内容页，并按 wiki 根 `AGENTS.md` 的写入纪律同步
   index / log / tags；查询答案与 lint 报告在会话内交付
 

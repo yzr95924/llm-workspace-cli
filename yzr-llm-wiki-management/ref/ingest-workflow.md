@@ -1,4 +1,4 @@
-# Ingest workflow
+# 摄取流程
 
 把 `raw/` 资料消化成 source 页及必要的 entity / concept 页。默认 1 份 raw 对应 1 个
 source 页，跨主题才拆。
@@ -33,7 +33,7 @@ source 页，跨主题才拆。
 只归档用户明确要求沉淀、且最终结论实际采用的网页；普通查询只给 URL，不写 raw。
 
 1. 先用 WebFetch 读取网页并判断价值，抓取格式用 `markdown` 或 `text`。同一 URL
-   抓取多次时，记住本次要归档的那次调用。
+   抓取多次时，记住本次要归档的那次调用
 2. 在同一个 wiki 的 OpenCode session 内导入：
 
    ```bash
@@ -41,15 +41,15 @@ source 页，跨主题才拆。
    ```
 
    CLI 从当前 session 的已完成 WebFetch 历史取结果，不重新请求网页；同一 URL
-   有多个匹配时命令会拒绝并列出候选，需按候选的 `--tool-call-id=<ID>` 精确选择。
+   有多个匹配时命令会拒绝并列出候选，需按候选的 `--tool-call-id=<ID>` 精确选择
 3. 产物为 `raw/web/<slug>.md`，frontmatter 记录 `source_url`、抓取工具、抓取会话 /
    tool call ID、抓取 / 导入时间与正文哈希。它代表本次 WebFetch 返回内容，不保证
-   网页全文；source 页的 `sources` 指向该文件，`url` 填同一 `source_url`。
+   网页全文；source 页的 `sources` 指向该文件，`url` 填同一 `source_url`
 4. 找不到匹配调用、抓取格式非 markdown / text、或全文不可读取时停止；重新
-   WebFetch 后再导入，不把模型改写内容或预览片段冒充 raw。
+   WebFetch 后再导入，不把模型改写内容或预览片段冒充 raw
 5. 同一轮已完整读取该 WebFetch 结果时，可直接据此建 source 页，不重复读取刚导入
    的 raw；原先只看到预览或截断提示时，先补读 raw 再总结。source 页不得超出
-   实际捕获内容下结论。
+   实际捕获内容下结论
 
 ## 处理
 
@@ -59,8 +59,8 @@ source 页，跨主题才拆。
    stale 项不动其页面，交付时说明顺延
 3. `log-only-no-source-page` 先查 `wiki/log.md` 对应条目、`wiki/index.md` 与搜索
    `wiki/`；确认页面确实缺失（非改名 / 归档）后按 untracked 走新建
-4. 新建 source 页（页面规格见[章节](page-templates.md#source资料页)；slug 默认
-   来自 raw 文件名）。命令模板：
+4. 新建 source 页（页面规格见[章节](page-templates.md#source资料页)，写作规则见
+   [章节](page-templates.md#写作规则)；slug 默认来自 raw 文件名）。命令模板：
 
    ```bash
    llmw wiki --path=<root> write new --type=source --slug=<s> --title=<t> --sources=raw/<p> --description=<d> --tags=<g>

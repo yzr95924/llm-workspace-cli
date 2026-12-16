@@ -1,6 +1,6 @@
-# Lint workflow
+# lint 体检
 
-Lint 不自动修复，只报告，修由用户 / agent 决定；机械检查走 `llmw wiki lint`，事实与
+lint 不自动修复，只报告，修由用户 / agent 决定；机械检查走 `llmw wiki lint`，事实与
 内容质量不在范围内。
 
 ```bash

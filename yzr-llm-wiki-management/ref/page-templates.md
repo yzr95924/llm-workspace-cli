@@ -42,7 +42,7 @@ frontmatter 只支持单行 `key: value`、inline 数组 `[a, b]`、`- item` 列
 ### source（资料页）
 
 - 路径：`wiki/sources/<slug>.md`
-- 字段：`sources` 必填，指向 `raw/` 现存文件；`raw/external/<source-name>/` 可指目录；
+- 字段：`sources` 必填，指向 `raw/` 现存文件；`raw/external/<name>/` 可指目录；
   `authors` / `published` / `url` / `venue` 可选
 - 固定节：摘要、关键贡献、与本 wiki 其它资料的关系、参考来源
 - 按需节：关键数字 / 实验结果、引文
@@ -70,7 +70,7 @@ frontmatter 只支持单行 `key: value`、inline 数组 `[a, b]`、`- item` 列
 - 图用于交互流程、结构关系或 3 句话仍说不清的过程；默认 mermaid，节点标签短小，
   超过约 12 个节点先拆图。静态定义、简单枚举和单点结论不配图
 - 改主张必同步改图；关键结论在图外保留文字，页面不靠图也能读
-- 引用可变上游时不锚易漂移位置：代码用符号名或 commit SHA，PDF 用章节标题，网页内容
+- 引用可变上游时不锚易漂移位置：代码用符号名，不记行号；PDF 用章节标题，网页内容
   记值并写 `截至 YYYY-MM-DD`
 - 瞬态数值记值加日期，或不录值只引来源；最新版支持 X 时写死起始版本
 - 完整枚举不复制进 wiki，给代表性例子并指向来源

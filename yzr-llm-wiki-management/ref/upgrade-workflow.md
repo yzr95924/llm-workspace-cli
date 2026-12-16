@@ -1,4 +1,4 @@
-# Upgrade workflow
+# format 升级
 
 CLI `llmw wiki upgrade`：修骨架（四类所有权以 wiki 根 `AGENTS.md` 为准）与 legacy
 paths；lint plan 只生成方案不落盘；agent 负责 drift 裁定、fixtures 修复与语义合并。
