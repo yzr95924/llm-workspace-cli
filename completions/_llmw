@@ -312,6 +312,9 @@ _llmw_wiki() {
                     _arguments \
                         '--source=[PDF 本地路径或 http(s) URL]:source:' \
                         '--slug=[raw Markdown 文件名（缺省从 source 推导）]:slug:' \
+                        '--converter=[转换器（默认 docmind；docling 本地兜底）]:converter:(docmind docling)' \
+                        '--images=[图片处理（默认 placeholder）]:images:(placeholder keep)' \
+                        '--converter-arg=[原样透传给转换器命令的额外参数（可重复）]:token:' \
                         "${COMMON_OPTS[@]}" && ret=0
                     ;;
                 import-web)

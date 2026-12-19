@@ -378,7 +378,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     pw_pdf = wiki_sub.add_parser(
         "import-pdf",
-        help="PDF 转 Markdown 导入 raw/（需要外部 docling 命令；原 PDF 不入 wiki）",
+        help="PDF 转 Markdown 导入 raw/（默认 docmind；--converter=docling 走本地 docling；原 PDF 不入 wiki）",
         parents=[common],
     )
     pw_pdf.add_argument(
@@ -391,6 +391,26 @@ def build_parser() -> argparse.ArgumentParser:
         "--slug",
         default=None,
         help="raw Markdown 文件名（缺省从 source 文件名推导；kebab-case）",
+    )
+    pw_pdf.add_argument(
+        "--converter",
+        choices=["docmind", "docling"],
+        default="docmind",
+        help="转换器（默认 docmind；docling 为本地兜底，丢弃公式与图片）",
+    )
+    pw_pdf.add_argument(
+        "--images",
+        choices=["placeholder", "keep"],
+        default="placeholder",
+        help="图片处理（默认 placeholder 仅留 `<!-- image -->`；keep 搬到 raw/assets/）",
+    )
+    pw_pdf.add_argument(
+        "--converter-arg",
+        action="append",
+        default=[],
+        dest="converter_args",
+        metavar="TOKEN",
+        help="原样透传给转换器命令的额外参数（可重复），如 docmind 的 --converter-arg=--vlm",
     )
 
     pw_web = wiki_sub.add_parser(
@@ -551,8 +571,13 @@ def _run_wiki_import_pdf(root: Path, args) -> int:
 
     return pdf_import.run(
         root,
-        source=args.source,
-        slug=args.slug,
+        pdf_import.PdfImportRequest(
+            source=args.source,
+            slug=args.slug,
+            converter=args.converter,
+            images=args.images,
+            converter_args=tuple(args.converter_args or ()),
+        ),
         as_json=_flag(args, "json"),
     )
 

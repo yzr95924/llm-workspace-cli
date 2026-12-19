@@ -18,8 +18,17 @@ cd llm-workspace-cli
 生成 `~/.local/bin/llmw`（wrapper 内嵌本仓库路径，用 `PYTHONPATH` 解析 `llmw` 包，**无需 pip/venv**）。
 同时注册 PATH / completion（bash/fish/zsh 三套）、SKILL 的 symlink、OpenCode 插件 `llmw-wiki` 与
 `llmw-wiki-sync`；装完 source 对应 shell rc 即可。Python 3.12+ 零第三方依赖。
-PDF 转 Markdown 依赖外部 Docling 命令，一次性安装：
-`uv tool install --python 3.12 docling`；不装也不影响 `llmw` 其余功能。
+PDF 转 Markdown 的转换器独立安装与升级（默认 docmind，本地兜底 docling）：
+
+```bash
+./scripts/install_pdf_converters.sh              # 安装或升级全部
+./scripts/install_pdf_converters.sh docmind      # 只处理 docmind；--reinstall 强制完整重装
+```
+
+运行脚本时会升级 docling，并从当前仓库重新同步 `llmw-docmind` / `llmw-docling`；
+`import-pdf` 不会自动联网升级。docmind 需要环境变量
+`ALIBABA_CLOUD_ACCESS_KEY_ID` / `ALIBABA_CLOUD_ACCESS_KEY_SECRET`；转换器未安装或凭证缺失
+只影响 `import-pdf`，不影响 `llmw` 其余功能。
 
 卸载（删 wrapper + PATH marker + completion + skill symlink + OpenCode 插件链接，**不删仓库、不删 workspace 数据、不回滚 session 标题**）：
 
@@ -72,9 +81,22 @@ llmw wiki --name=llm-systems remove --purge --yes
 | `llmw wiki --name=NAME interrupt [--window-suffix=SUFFIX] [--yes\|-y]` | 中断客户端当前聚焦 session 的执行；保留窗口和 session，非 TTY 需要 `--yes` |
 | `llmw wiki --name=NAME close [--window-suffix=SUFFIX] [--yes\|-y]` | 只关闭 tmux 前端；不调用 OpenCode interrupt/delete，非 TTY 需要 `--yes` |
 | `llmw wiki --name=NAME stop [--window-suffix=SUFFIX] [--yes\|-y]` | `close` 的兼容别名，不再表示中断后端任务 |
-| `llmw wiki --path=DIR import-pdf --source=PATH_OR_URL [--slug=SLUG]` | PDF 转纯文本 Markdown 导入 `raw/articles/`（图片只留占位符）；原 PDF 不入 wiki |
+| `llmw wiki --path=DIR import-pdf --source=PATH_OR_URL [--slug=SLUG] [--converter=docmind\|docling] [--images=placeholder\|keep] [--converter-arg=TOKEN ...]` | PDF 转 Markdown 导入 `raw/articles/`（默认 docmind；`--images=keep` 把图片搬到 `raw/assets/`，默认占位符；`--converter-arg` 原样透传给转换器，如 docmind 的 `--converter-arg=--vlm`）；原 PDF 不入 wiki；同一 PDF 不重复导入 |
 | `llmw wiki --path=DIR import-web --source=URL [--slug=SLUG]` | 把当前 OpenCode session 中唯一匹配 URL 的已完成 WebFetch 结果导入 `raw/web/`；不重新请求网页，多个匹配需改用 `--tool-call-id` |
 | `llmw wiki --path=DIR import-web --tool-call-id=ID [--slug=SLUG]` | 按 WebFetch tool call ID 精确导入；session 缺省读 `$OPENCODE_SESSION_ID`，也可传 `--session-id=ID` |
+
+### PDF 转换器契约
+
+`import-pdf` 通过外部命令转换：`docmind` → `llmw-docmind`（`tools/docmind/`），
+`docling` → `llmw-docling`（`tools/docling/`，包装 `docling convert`）。
+
+- 调用：`<cmd> <pdf-path> --out-dir=DIR [透传的 --converter-arg 参数…]`
+- 产物：`DIR/body.md`（必需、非空）；`DIR/meta.json`（可选：`version` 记 `converter_version`，
+  `stats` 进 `--json` 报告，`frontmatter` 键值追加进 raw frontmatter）
+- 正文图片用纯文件名引用（`![x](fig-001.png)`），文件放 `DIR` 下；页锚点由转换器写进正文
+- 退出码：0 成功；1 输入/环境错误（llmw 退出 1）；其它非 0 = 转换失败（llmw 退出 2）；均不落半成品
+- stdout/stderr 直接透传；转换器只写 `DIR`，写 `raw/` 由 llmw 完成
+- `meta.json` 缺 `version` 时，llmw 用 `<cmd> --version` 首行作为 `converter_version`
 
 ### agent CLI 配置（`wiki enter` 的 backend）
 

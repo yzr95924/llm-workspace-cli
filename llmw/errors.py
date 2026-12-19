@@ -256,10 +256,17 @@ class PdfDependencyMissing(LlmwError):
 
 
 class PdfImportFailed(LlmwError):
-    """PDF 下载或 Docling 转换失败——不落半成品 raw 文件。"""
+    """PDF 下载或转换器执行失败——不落半成品 raw 文件。"""
 
     exit_code = 2
     user_message = "PDF 导入失败"
+
+
+class PdfImportRejected(LlmwError):
+    """转换器拒绝输入（输入或环境错误，转换器退出码 1）——不落半成品 raw 文件。"""
+
+    exit_code = 1
+    user_message = "PDF 导入被拒绝"
 
 
 class WebImportRejected(LlmwError):

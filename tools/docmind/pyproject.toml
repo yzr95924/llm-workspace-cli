@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "llmw-docmind"
+version = "0.1.0"
+description = "DocMind PDF converter command for llmw (converter process contract)"
+requires-python = ">=3.12"
+dependencies = ["alibabacloud-docmind-api20220711"]
+
+[project.scripts]
+llmw-docmind = "llmw_docmind.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]

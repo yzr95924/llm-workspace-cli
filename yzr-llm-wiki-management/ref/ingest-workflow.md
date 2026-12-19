@@ -17,15 +17,22 @@ source 页，跨主题才拆。
 
 ## PDF 转 Markdown
 
-1. 用户给出 PDF URL / 本地路径时，先导入为 raw Markdown：
+1. 用户给出 PDF URL / 本地路径时，先导入为 raw Markdown（默认 docmind 转换器，
+   公式 / 表格 / 页码齐全）：
 
    ```bash
    llmw wiki --path="$LLM_WIKI_ROOT" import-pdf --source=<PATH_OR_URL> [--slug=<slug>]
    ```
 
-2. 产物为 `raw/articles/<slug>.md` 纯文本 Markdown，图片只留占位符；原 PDF 不进
-   wiki，来源与哈希记录在 frontmatter，导入后按普通 raw Markdown 走本流程
-3. 转换失败时保留现场并交付原因；不手工补写或改写转换正文，复杂 / 扫描 PDF 是否
+2. 正文行内数学更需要准确时加 `--converter-arg=--vlm`（docmind 增强链路，更慢更贵）；
+   需要图片落地时加 `--images=keep`（默认 `--images=placeholder`，图片只留占位符）
+3. 产物为 `raw/articles/<slug>.md`：正文可能带页锚点（转换器提供时）；来源、哈希、
+   `converter`、`converter_version` 与转换器给出的 frontmatter 字段记录在 frontmatter，
+   导入后按普通 raw Markdown 走本流程
+4. 转换器未安装 / 凭证缺失 / 接口失败时命令报错，不得静默降级。改用
+   `--converter=docling` 走本地转换前，必须先告知用户失败原因与降级损失（会丢公式与图片）
+   并取得明确确认；未经确认不得自行降级。确认后须在交付说明里写明使用了降级转换
+5. 转换失败时保留现场并交付原因；不手工补写或改写转换正文，复杂 / 扫描 PDF 是否
    保留原件由用户裁定
 
 ## 网页参考快照导入

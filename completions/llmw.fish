@@ -183,9 +183,12 @@ complete -c llmw -n "__llmw_subact wiki upgrade" -l yes -s y -d '跳过 TTY 二�
 complete -c llmw -n "__llmw_subact wiki ingest-diff" -l relative     -d '输出相对 wiki 根而非 raw/'
 complete -c llmw -n "__llmw_subact wiki ingest-diff" -l check-stale  -d '额外检查 source 页 updated 早于 raw mtime'
 
-# wiki import-pdf（source/slug free-form → B 类）
+# wiki import-pdf（source/slug free-form → B 类；converter/images 枚举）
 complete -c llmw -n "__llmw_subact wiki import-pdf" -a "--source=" -f -d 'PDF 本地路径或 http(s) URL'
 complete -c llmw -n "__llmw_subact wiki import-pdf" -a "--slug="   -f -d 'raw Markdown 文件名（缺省从 source 推导）'
+complete -c llmw -n "__llmw_subact wiki import-pdf" -a "--converter=" -f -a "docmind docling" -d '转换器（默认 docmind；docling 本地兜底）'
+complete -c llmw -n "__llmw_subact wiki import-pdf" -a "--images=" -f -a "placeholder keep" -d '图片处理（默认 placeholder）'
+complete -c llmw -n "__llmw_subact wiki import-pdf" -a "--converter-arg=" -f -d '原样透传给转换器命令的额外参数（可重复）'
 
 # wiki import-web（选择器 / session / slug free-form → B 类）
 complete -c llmw -n "__llmw_subact wiki import-web" -a "--source="       -f -d '按 WebFetch URL 选择（多个匹配用 tool-call-id）'

@@ -226,7 +226,7 @@ _llmw() {
                         COMPREPLY=($(compgen -W "--relative --check-stale $COMMON" -- "$cur"))
                         ;;
                     import-pdf)
-                        COMPREPLY=($(compgen -W "--source= --slug= $COMMON" -- "$cur"))
+                        COMPREPLY=($(compgen -W "--source= --slug= --converter= --images= --converter-arg= $COMMON" -- "$cur"))
                         ;;
                     import-web)
                         COMPREPLY=($(compgen -W "--source= --tool-call-id= --session-id= --slug= $COMMON" -- "$cur"))
