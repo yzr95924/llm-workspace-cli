@@ -40,7 +40,8 @@ TUI 插件只处理带 `@llmw_wiki` 标记的 tmux 窗口：
 - 从 `router.current()` 读取当前聚焦 session，从 `tabs.list()` 读取已打开 tabs。
 - 将 `{"current":"ses_...","open":["ses_..."]}` 写入窗口的 `@llmw_opencode_client`。
 - `/new`、`/sessions`、tab 切换和回 home 时更新报告；TUI 退出时撤除标签。
-- 普通 OpenCode 窗口不写标签；byobu/tmux 不可用时错误进入 OpenCode 日志，不影响 TUI。
+- 普通 OpenCode 窗口不写标签；插件直接调用 `tmux`，tmux 不可用或调用失败时记录 OpenCode 日志并停用
+  报告，不影响 TUI。
 
 该标签是临时投影，不建立 wiki、客户端与 session 的固定绑定。`llmw status` 读取后向 server 查询
 执行状态；切到其他项目时标记 `external`。`llmw wiki --name=NAME interrupt` 使用当前 session 的快照，执行前校验
@@ -79,3 +80,4 @@ llmw-wiki-sync --apply
 - metadata 采用读取、合并、写回；OpenCode API 没有原子合并，其他客户端同时写同一 session 的 metadata 时应避免并发。
 - TUI 插件报告客户端当前状态，但不维护跨进程的 session 映射；标签缺失或格式无效时 CLI 显示
   `unreported`/`invalid`。报告是快照，可能过期，CLI 不从启动参数猜测。
+- 报告标签是窗口级的：同一窗口开多个 TUI pane 时以最后一次写入为准，退出时只清理自己写入的值。

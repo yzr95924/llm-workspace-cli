@@ -412,7 +412,12 @@ export async function setupWikiHub(ctx: PluginContext): Promise<HubFeature> {
     ready,
     dispose: async () => {
       await Promise.allSettled([ready])
-      await Promise.all([registration.dispose(), hook.dispose()])
+      const results = await Promise.allSettled([registration.dispose(), hook.dispose()])
+      for (const result of results) {
+        if (result.status === "rejected") {
+          console.error(`[llmw-wiki] Hub dispose failed: ${String(result.reason)}`)
+        }
+      }
     },
   }
 }

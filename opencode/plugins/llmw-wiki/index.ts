@@ -150,7 +150,9 @@ async function reconcileSession(
   eventTitle?: string,
 ): Promise<void> {
   const session = await ctx.session.get({ sessionID })
-  const candidate = eventTitle === undefined ? session : { ...session, title: eventTitle }
+  // Prefer the re-read title: a newer rename may have landed after this event
+  const title = session.title || eventTitle
+  const candidate = title ? { ...session, title } : session
   const wiki = findWiki(candidate.location?.directory)
   if (!wiki) {
     return
@@ -215,10 +217,14 @@ async function consumeEvents(ctx: PluginContext, signal: AbortSignal): Promise<v
         if (!sessionID) {
           continue
         }
-        if (event.type === "session.moved") {
-          await queue.enqueue(() => reconcileMovedSession(ctx, sessionID))
-        } else {
-          await queue.enqueue(() => reconcileSession(ctx, sessionID, event.data?.title))
+        try {
+          if (event.type === "session.moved") {
+            await queue.enqueue(() => reconcileMovedSession(ctx, sessionID))
+          } else {
+            await queue.enqueue(() => reconcileSession(ctx, sessionID, event.data?.title))
+          }
+        } catch (error) {
+          console.error(`[llmw-wiki] reconcile failed session=${sessionID}: ${String(error)}`)
         }
       }
     } catch (error) {
