@@ -75,9 +75,9 @@ llmw wiki --name=llm-systems remove --purge --yes
 | `llmw wiki --name=NAME add [--topic=...] [--display-name=...] [--description=...] [--tag=TAG]... [--git]` | 新建 wiki；非 TTY 下 metadata flag 全必填；`--git` 为残留 flag（无实际作用；CLI 不碰 git，落盘后只打印手动 hint） |
 | `llmw wiki --name=NAME remove [--purge] [--no-backup] [--yes\|-y]` | 移除 wiki；`--purge` 删子目录（默认备份到 `.llmw-trash/`）；`--no-backup` 跳过备份 |
 | `llmw wiki rename --old=OLD --new=NEW [--json] [--quiet] [--yes\|-y]` | 重命名 wiki（目录 / workspace 索引 / metadata / 骨架头部 topic 全同步；活跃窗口硬阻挡，骨架手改需 `--yes` 确认覆盖） |
-| `llmw wiki --name=NAME show [--json]` | 查看 wiki 详情 |
+| `llmw wiki --name=NAME show [--json]` | 查看 wiki 详情（含 `format_version` / `format_status` / `target_format_version`） |
 | `llmw wiki --name=NAME config [get\|set\|unset] [KEY] [VALUE]` | 读写 `wiki_metadata.toml`；无参数进交互模式 |
-| `llmw wiki --name=NAME enter [--dry-run] [--new-window] [--window-suffix=SUFFIX]` | 启动 OpenCode 前端：TTY 下原地接管当前窗口；非 TTY / `--new-window` 开成 tmux 窗口 |
+| `llmw wiki --name=NAME enter [--dry-run] [--new-window] [--window-suffix=SUFFIX]` | 启动 OpenCode 前端：TTY 下原地接管当前窗口；非 TTY / `--new-window` 开成 tmux 窗口；启动前检查 format 版本，可安全升级时提示一键同步骨架 |
 | `llmw wiki --name=NAME interrupt [--window-suffix=SUFFIX] [--yes\|-y]` | 中断客户端当前聚焦 session 的执行；保留窗口和 session，非 TTY 需要 `--yes` |
 | `llmw wiki --name=NAME close [--window-suffix=SUFFIX] [--yes\|-y]` | 只关闭 tmux 前端；不调用 OpenCode interrupt/delete，非 TTY 需要 `--yes` |
 | `llmw wiki --name=NAME stop [--window-suffix=SUFFIX] [--yes\|-y]` | `close` 的兼容别名，不再表示中断后端任务 |
@@ -165,6 +165,14 @@ Mobile 把回复里的 sessionID 渲染成可点击的会话引用，点击即�
 （窗口建成即返回 0）。**同名带标活窗（backend 相符）复用跳转，不存在则启动**；要同 wiki 并行多个前端
 就传 `--window-suffix=SUFFIX`。
 
+### format 版本门禁
+
+- `ingest-diff` / `import-pdf` / `import-web` / `write` 执行前要求 wiki format 与当前 CLI 一致；
+  落后、领先或无法解析时退出码 2 阻断执行（`upgrade` / `lint` / `check-fixtures` / `external` 等诊断与升级命令豁免）。
+- `wiki enter` 启动前检查 format：落后且满足安全判据（无手改、无自定义段丢失、无骨架缺失、
+  无 legacy 路径变更）时在 TTY 下询问是否先同步骨架再进入；有冲突或非 TTY 只告警不阻断。
+- Wiki Hub 的 `llmw_wiki_prepare` 复用 `wiki show --json` 的 format 状态并提示非当前版本。
+
 ### 关闭与中断
 
 - `close` 只关闭 tmux 前端，不调用 OpenCode interrupt/delete；session 历史保留，正在执行的任务由
@@ -184,7 +192,7 @@ Mobile 把回复里的 sessionID 渲染成可点击的会话引用，点击即�
 | 3 | 内部错误（未捕获异常） |
 
 `wiki lint` 例外：0 = 干净，1 = 有 findings，2 = 运行错误（wiki 不存在等）。
-`wiki enter` 原地启动时 llmw 等待 agent 退出并返回其退出码（其余情况见上表）。
+`wiki enter` 原地启动时 llmw 等待 agent 退出并返回其退出码；交互确认中按 Ctrl-C 取消返回 130（其余情况见上表）。
 
 ## 注意事项
 

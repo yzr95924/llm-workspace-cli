@@ -12,6 +12,11 @@ from llmw import WIKI_FORMAT_VERSION
 from llmw.toml_io import TOMLDecodeError
 from llmw.content import skeleton_sync
 from llmw.content.render import setup_date as render_setup_date
+from llmw.content.upgrade import (
+    FORMAT_STATUS_CURRENT,
+    FORMAT_STATUS_UNPARSED,
+    check_format_status,
+)
 from llmw.errors import (
     BackupFailed,
     InvalidConfigKey,
@@ -546,6 +551,15 @@ class WikiOverview(NamedTuple):
     raw_count: int
     wiki_count: int
     last_activity: Optional[str]
+    format_version: Optional[str]
+    format_status: str
+
+
+def _last_activity(wiki_sub_p: Path) -> Optional[str]:
+    log_md_p = wiki_sub_p / "log.md"
+    if not log_md_p.is_file():
+        return None
+    return datetime.fromtimestamp(log_md_p.stat().st_mtime, tz=timezone.utc).isoformat()
 
 
 def _show_collect(workspace_root: Path, name: str) -> WikiOverview:
@@ -577,13 +591,9 @@ def _show_collect(workspace_root: Path, name: str) -> WikiOverview:
         else 0
     )
     # last_activity 派生自 log.md mtime（不吃 skill 配合；缺失 → None）
-    last_activity = None
-    log_md_p = wiki_sub_p / "log.md"
-    if log_md_p.is_file():
-        last_activity = datetime.fromtimestamp(
-            log_md_p.stat().st_mtime, tz=timezone.utc
-        ).isoformat()
+    last_activity = _last_activity(wiki_sub_p)
 
+    format_state = check_format_status(wiki_path)
     return WikiOverview(
         name=name,
         path=wiki_path,
@@ -595,6 +605,8 @@ def _show_collect(workspace_root: Path, name: str) -> WikiOverview:
         raw_count=raw_count,
         wiki_count=wiki_count,
         last_activity=last_activity,
+        format_version=format_state.current,
+        format_status=format_state.status,
     )
 
 
@@ -610,6 +622,9 @@ def _print_show_json(overview: WikiOverview) -> None:
         "schema_version": meta.schema_version if meta else None,
         "created_at": meta.created_at if meta else None,
         "last_activity": overview.last_activity,
+        "format_version": overview.format_version,
+        "format_status": overview.format_status,
+        "target_format_version": WIKI_FORMAT_VERSION,
         "existence": {
             "agents_md": overview.agents_md_exists,
             "wiki_metadata_toml": overview.metadata_exists,
@@ -622,6 +637,17 @@ def _print_show_json(overview: WikiOverview) -> None:
         },
     }
     print(json.dumps(out, ensure_ascii=False, indent=2))
+
+
+def _format_show_cell(overview: WikiOverview) -> str:
+    if overview.format_status == FORMAT_STATUS_CURRENT:
+        return f"{overview.format_version} ({FORMAT_STATUS_CURRENT})"
+    if overview.format_status == FORMAT_STATUS_UNPARSED:
+        return f"{FORMAT_STATUS_UNPARSED} (target {WIKI_FORMAT_VERSION})"
+    return (
+        f"{overview.format_version} ({overview.format_status}; "
+        f"target {WIKI_FORMAT_VERSION})"
+    )
 
 
 def _print_show_table(overview: WikiOverview) -> None:
@@ -641,6 +667,7 @@ def _print_show_table(overview: WikiOverview) -> None:
         ("TAGS", ",".join(meta.tags) if meta and meta.tags else "-"),
         ("CREATED_AT", created_line),
         ("LAST_ACTIVITY", overview.last_activity or "-"),
+        ("FORMAT", _format_show_cell(overview)),
         ("AGENTS_MD", "✓ found" if overview.agents_md_exists else "✗ missing"),
         ("WIKI_METADATA", metadata_state),
         (

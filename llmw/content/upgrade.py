@@ -17,7 +17,7 @@ import re
 import sys
 import tomllib
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Dict, List, NamedTuple, Optional, Tuple
 
 from llmw import WIKI_FORMAT_VERSION
 from llmw.content import render as _render
@@ -25,7 +25,7 @@ from llmw.content import wiki_fixtures
 from llmw.content._check_common import compare_semver as _compare_semver
 from llmw.content._check_common import read_text as _read_text
 from llmw.content.wiki_lint import parse_format_version as _parse_format_version
-from llmw.errors import LegacyTableCorrupt
+from llmw.errors import LegacyTableCorrupt, WikiDirMissing, WikiFormatMismatch
 from llmw.fsutil import atomic_write, sha256_file
 from llmw.toml_io import TOMLDecodeError
 from llmw.wiki import store as wiki_store
@@ -34,6 +34,65 @@ from llmw.workspace.gitignore import (
     GITIGNORE_MARKER_END,
     GITIGNORE_MARKER_START,
 )
+
+FORMAT_STATUS_CURRENT = "current"
+FORMAT_STATUS_OLDER = "older"
+FORMAT_STATUS_NEWER = "newer"
+FORMAT_STATUS_UNPARSED = "unparsed"
+_FORMAT_STATUS_BY_COMPARISON = {
+    "equal": FORMAT_STATUS_CURRENT,
+    "older": FORMAT_STATUS_OLDER,
+    "newer": FORMAT_STATUS_NEWER,
+}
+
+
+class FormatStatus(NamedTuple):
+    current: Optional[str]
+    target: str
+    status: str
+
+
+class UpgradeAction(NamedTuple):
+    file: str
+    action: str
+    diff_lines: int
+
+
+def check_format_status(wiki_root: Path) -> FormatStatus:
+    current = _parse_format_version(wiki_root)
+    if current is None:
+        status = FORMAT_STATUS_UNPARSED
+    else:
+        cmp = _compare_semver(current, WIKI_FORMAT_VERSION)
+        status = _FORMAT_STATUS_BY_COMPARISON.get(cmp, FORMAT_STATUS_UNPARSED)
+    return FormatStatus(current=current, target=WIKI_FORMAT_VERSION, status=status)
+
+
+def require_current_format(wiki_root: Path, *, action: str) -> None:
+    if not wiki_root.is_dir():
+        raise WikiDirMissing(
+            f"wiki 目录不存在: {wiki_root}",
+            hint="确认 --path / --name 指向已初始化的 wiki 根目录",
+        )
+    status = check_format_status(wiki_root)
+    if status.status == FORMAT_STATUS_CURRENT:
+        return
+    if status.status == FORMAT_STATUS_OLDER:
+        raise WikiFormatMismatch(
+            f"wiki format {status.current} 落后 CLI {status.target}，{action} 被阻断",
+            hint=f"先跑 `llmw wiki --path={wiki_root} upgrade` 查看 diff 并升级后重试；"
+            "进入 OpenCode 时 TTY 下会提示一键安全升级",
+        )
+    if status.status == FORMAT_STATUS_NEWER:
+        raise WikiFormatMismatch(
+            f"wiki format {status.current} 领先 CLI {status.target}，{action} 被阻断",
+            hint="更新 llmw 后重试（拒绝降级骨架）",
+        )
+    raise WikiFormatMismatch(
+        f"无法解析 AGENTS.md 中的 Wiki Format 版本，{action} 被阻断",
+        hint=f"检查 `{wiki_root}/AGENTS.md` 末尾当前配置表的 `Wiki Format 版本` 行，"
+        f"或跑 `llmw wiki --path={wiki_root} upgrade` 重渲染骨架",
+    )
 
 
 def _load_meta(wiki_root: Path) -> Optional[Dict[str, str]]:
@@ -385,34 +444,49 @@ def _load_legacy_table() -> List[Dict[str, str]]:
     return legacy
 
 
+def _pending_legacy_action(wiki_root: Path, entry: Dict[str, str]) -> Optional[str]:
+    kind = entry.get("kind", "")
+    old_rel = entry.get("old", "")
+    new_rel = entry.get("new", "")
+    if not old_rel:
+        return None
+    old_path = wiki_root / old_rel
+    new_path = wiki_root / new_rel if new_rel else None
+    if kind == "move" and new_path and old_path.exists() and not new_path.exists():
+        return "move"
+    if kind == "remove" and old_path.exists():
+        return "remove"
+    return None
+
+
 def apply_legacy_paths(wiki_root: Path, legacy_table: List[Dict[str, str]]) -> List[Dict[str, str]]:
     """执行 legacy_paths.toml 表内移动/删除；返 changed[]。"""
     changed = []  # type: List[Dict[str, str]]
     for entry in legacy_table:
-        kind = entry.get("kind", "")
+        action = _pending_legacy_action(wiki_root, entry)
+        if action is None:
+            continue
         old_rel = entry.get("old", "")
         new_rel = entry.get("new", "")
-        if not old_rel:
-            continue
-        old_p = wiki_root / old_rel
-        new_p = wiki_root / new_rel if new_rel else None
-        if kind == "move" and new_p and old_p.exists() and not new_p.exists():
-            new_p.parent.mkdir(parents=True, exist_ok=True)
-            old_p.rename(new_p)
+        old_path = wiki_root / old_rel
+        if action == "move":
+            new_path = wiki_root / new_rel
+            new_path.parent.mkdir(parents=True, exist_ok=True)
+            old_path.rename(new_path)
             changed.append(
                 {
                     "file": old_rel,
-                    "action": "legacy-move-to-" + (entry.get("new", "") or "?"),
+                    "action": "legacy-move-to-" + (new_rel or "?"),
                     "note": entry.get("note", ""),
                 }
             )
-        elif kind == "remove" and old_p.exists():
-            if old_p.is_dir():
+        else:
+            if old_path.is_dir():
                 import shutil
 
-                shutil.rmtree(old_p)
+                shutil.rmtree(old_path)
             else:
-                old_p.unlink()
+                old_path.unlink()
             changed.append({"file": old_rel, "action": "legacy-remove", "note": entry.get("note", "")})
     return changed
 
@@ -431,6 +505,194 @@ def self_verify(wiki_root: Path) -> Dict[str, object]:
         "skip": summary.get("skip", 0),  # type: ignore
         "failures": failures,
     }
+
+
+def _collect_residue(plan: List[Dict[str, object]]) -> List[Dict[str, str]]:
+    """residue 汇总（growth-graft-error / dropped_sections 可见化，不静默）。"""
+    residue = []  # type: List[Dict[str, str]]
+    for item in plan:
+        if item.get("action") == "growth-graft-error":
+            residue.append(
+                {
+                    "type": "content-page-transform",
+                    "note": f"{item.get('rel_path')} growth-graft 解析失败，需人工对照 fixture 重渲染",
+                }
+            )
+        elif item.get("dropped_sections"):
+            names = " / ".join(f"## {s}" for s in item["dropped_sections"])  # type: ignore[arg-type]
+            residue.append(
+                {
+                    "type": "dropped-section",
+                    "note": f"{item.get('rel_path')} 旧段 {names} 不在新骨架（段名=骨架契约），已丢弃；如需保留请搬入固定段或 MEMORY/ 后重跑",
+                }
+            )
+    return residue
+
+
+def _apply_plan_and_verify(
+    wiki_root: Path,
+    plan: List[Dict[str, object]],
+    legacy_table: List[Dict[str, str]],
+) -> Tuple[List[Dict[str, str]], List[Dict[str, str]], Dict[str, object]]:
+    changed = apply_resync(wiki_root, plan)
+    _record_agents_md_fingerprint(wiki_root)
+    legacy_changed = apply_legacy_paths(wiki_root, legacy_table)
+    changed.extend(legacy_changed)
+    residue = _collect_residue(plan)
+    verified = self_verify(wiki_root)
+    return changed, residue, verified
+
+
+def _legacy_pending_entries(wiki_root: Path, legacy_table: List[Dict[str, str]]) -> List[Dict[str, str]]:
+    return [entry for entry in legacy_table if _pending_legacy_action(wiki_root, entry) is not None]
+
+
+class SafeUpgradeAssessment(NamedTuple):
+    format: FormatStatus
+    safe: bool
+    reasons: Tuple[str, ...]
+    actions: Tuple[UpgradeAction, ...]
+    manual_notices: Tuple[str, ...]
+
+
+SAFE_UPGRADE_STATUS_DONE = "done"
+SAFE_UPGRADE_STATUS_VERIFY_FAILED = "verify_failed"
+SAFE_UPGRADE_STATUS_BLOCKED = "blocked"
+
+
+class SafeUpgradeResult(NamedTuple):
+    status: str
+    reasons: Tuple[str, ...]
+    verified: Dict[str, object]
+    manual_notices: Tuple[str, ...]
+
+
+class _SafeUpgradePlan(NamedTuple):
+    assessment: SafeUpgradeAssessment
+    plan: List[Dict[str, object]]
+    legacy_table: List[Dict[str, str]]
+
+
+def _manual_migration_notices(wiki_root: Path) -> Tuple[str, ...]:
+    if (wiki_root / "raw" / "discussions").exists():
+        return ("检测到旧 raw/discussions/ 目录：需按 upgrade-workflow 手工迁移到根级 discussions/",)
+    return ()
+
+
+def _pristine_reasons(wiki_root: Path, meta: Dict[str, str]) -> List[str]:
+    pristine = _agents_md_pristine(wiki_root, meta["agents_md_sha256"])
+    if pristine is None:
+        return ["AGENTS.md 无指纹，无法确认未被手改"]
+    if pristine is False:
+        return ["AGENTS.md 与指纹不符（手改过）"]
+    return []
+
+
+_SAFE_UPGRADE_ACTIONS = frozenset({"render", "growth-graft"})
+_UNSAFE_UPGRADE_ACTION_REASONS = {
+    "create": "骨架文件缺失需重建: {rel}",
+    "growth-graft-error": "growth-graft 解析失败: {rel}",
+    "gitignore-block": ".gitignore managed 块有差异: {rel}",
+}
+
+
+def _inspect_upgrade_plan(plan: List[Dict[str, object]]) -> Tuple[List[str], List[UpgradeAction]]:
+    reasons = []  # type: List[str]
+    actions = []  # type: List[UpgradeAction]
+    for item in plan:
+        rel = str(item.get("rel_path", ""))
+        action = str(item.get("action", ""))
+        actions.append(
+            UpgradeAction(
+                file=rel,
+                action=action,
+                diff_lines=str(item.get("diff") or "").count("\n"),
+            )
+        )
+        if action in _UNSAFE_UPGRADE_ACTION_REASONS:
+            reasons.append(_UNSAFE_UPGRADE_ACTION_REASONS[action].format(rel=rel))
+        elif action not in _SAFE_UPGRADE_ACTIONS:
+            reasons.append(f"未知骨架同步动作 {action}: {rel}")
+        if item.get("dropped_sections"):
+            names = " / ".join(f"## {s}" for s in item["dropped_sections"])  # type: ignore[arg-type]
+            reasons.append(f"会丢弃自定义段 {rel}: {names}")
+    return reasons, actions
+
+
+def _legacy_assessment(wiki_root: Path) -> Tuple[List[Dict[str, str]], List[str]]:
+    try:
+        legacy_table = _load_legacy_table()
+    except LegacyTableCorrupt as e:
+        return [], [f"legacy_paths.toml 损坏: {e}"]
+    reasons = []  # type: List[str]
+    for pending in _legacy_pending_entries(wiki_root, legacy_table):
+        target = pending.get("new") or "(remove)"
+        reasons.append(f"有待执行 legacy 路径变更: {pending.get('old')} -> {target}")
+    return legacy_table, reasons
+
+
+def _assess_safe_upgrade_plan(wiki_root: Path) -> _SafeUpgradePlan:
+    status = check_format_status(wiki_root)
+    manual_notices = _manual_migration_notices(wiki_root)
+    if status.status != FORMAT_STATUS_OLDER:
+        assessment = SafeUpgradeAssessment(
+            format=status,
+            safe=False,
+            reasons=(f"format 状态为 {status.status}，无需自动安全升级",),
+            actions=(),
+            manual_notices=manual_notices,
+        )
+        return _SafeUpgradePlan(assessment, [], [])
+    meta = _load_meta(wiki_root)
+    if meta is None:
+        assessment = SafeUpgradeAssessment(
+            format=status,
+            safe=False,
+            reasons=("wiki_metadata.toml 读取失败或字段缺失",),
+            actions=(),
+            manual_notices=manual_notices,
+        )
+        return _SafeUpgradePlan(assessment, [], [])
+    reasons = _pristine_reasons(wiki_root, meta)
+    plan = plan_resync(wiki_root, meta=meta)
+    if not plan:
+        reasons.append("无骨架差异可同步")
+    plan_reasons, actions = _inspect_upgrade_plan(plan)
+    reasons.extend(plan_reasons)
+    legacy_table, legacy_reasons = _legacy_assessment(wiki_root)
+    reasons.extend(legacy_reasons)
+    assessment = SafeUpgradeAssessment(
+        format=status,
+        safe=not reasons,
+        reasons=tuple(reasons),
+        actions=tuple(actions),
+        manual_notices=manual_notices,
+    )
+    return _SafeUpgradePlan(assessment, plan, legacy_table)
+
+
+def assess_safe_upgrade(wiki_root: Path) -> SafeUpgradeAssessment:
+    return _assess_safe_upgrade_plan(wiki_root).assessment
+
+
+def apply_safe_upgrade(wiki_root: Path) -> SafeUpgradeResult:
+    upgrade_plan = _assess_safe_upgrade_plan(wiki_root)
+    assessment = upgrade_plan.assessment
+    if not assessment.safe:
+        return SafeUpgradeResult(
+            status=SAFE_UPGRADE_STATUS_BLOCKED,
+            reasons=assessment.reasons,
+            verified={},
+            manual_notices=assessment.manual_notices,
+        )
+    _, _, verified = _apply_plan_and_verify(wiki_root, upgrade_plan.plan, upgrade_plan.legacy_table)
+    status = SAFE_UPGRADE_STATUS_VERIFY_FAILED if verified.get("error", 0) > 0 else SAFE_UPGRADE_STATUS_DONE
+    return SafeUpgradeResult(
+        status=status,
+        reasons=(),
+        verified=verified,
+        manual_notices=assessment.manual_notices,
+    )
 
 
 def run_upgrade(wiki_root: Path, *, dry_run: bool = True, yes: bool = False, as_json: bool = False) -> int:
@@ -570,31 +832,7 @@ def run_upgrade(wiki_root: Path, *, dry_run: bool = True, yes: bool = False, as_
                 print(f"[llmw] hint: {result['hint']}", file=sys.stderr)
         return e.exit_code
 
-    changed = apply_resync(wiki_root, plan)
-    _record_agents_md_fingerprint(wiki_root)
-    legacy_changed = apply_legacy_paths(wiki_root, legacy_table)
-    changed.extend(legacy_changed)
-
-    # residue 汇总（growth-graft-error / dropped_sections 可见化，不静默）
-    residue = []  # type: List[Dict[str, str]]
-    for item in plan:
-        if item.get("action") == "growth-graft-error":
-            residue.append(
-                {
-                    "type": "content-page-transform",
-                    "note": f"{item.get('rel_path')} growth-graft 解析失败，需人工对照 fixture 重渲染",
-                }
-            )
-        elif item.get("dropped_sections"):
-            names = " / ".join(f"## {s}" for s in item["dropped_sections"])  # type: ignore[arg-type]
-            residue.append(
-                {
-                    "type": "dropped-section",
-                    "note": f"{item.get('rel_path')} 旧段 {names} 不在新骨架（段名=骨架契约），已丢弃；如需保留请搬入固定段或 MEMORY/ 后重跑",
-                }
-            )
-
-    verified = self_verify(wiki_root)
+    changed, residue, verified = _apply_plan_and_verify(wiki_root, plan, legacy_table)
     if verified.get("error", 0) > 0:
         result = {
             "status": "verify_failed",

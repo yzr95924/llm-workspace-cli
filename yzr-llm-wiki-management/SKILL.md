@@ -39,4 +39,5 @@ description: |
 - 查询 / 总结 / 对比 / 综合 / 归档结论：`ref/query-workflow.md`
 - lint 体检：`ref/lint-workflow.md`
 - format 升级：`ref/upgrade-workflow.md`；lint 报 `wiki-format-version-stale` /
-  `wiki-format-version-unparsed` 类 finding 或 fixtures 不合规也走此路
+  `wiki-format-version-unparsed` 类 finding、fixtures 不合规，或内容操作命令因版本
+  不对齐被阻断也走此路

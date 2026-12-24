@@ -591,7 +591,7 @@ class NewTests(unittest.TestCase):
         self.assertTrue((self.root / "wiki" / "entities" / "openai.md").is_file())
 
 
-class VersionWarnTests(unittest.TestCase):
+class VersionGateTests(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
         self.root = _make_wiki(self._tmp.name, format_version="0.27.1")
@@ -599,21 +599,26 @@ class VersionWarnTests(unittest.TestCase):
     def tearDown(self):
         self._tmp.cleanup()
 
-    def test_stale_version_warns_but_writes(self):
+    def test_stale_version_blocks_write(self):
+        # goal: 验证旧 format 阻断写入
+        # case: wiki 钉定旧 format 版本
+        # checks: 退出码 2、stderr 含旧版本、log.md 未写入
         r = _run(self.root, "log", "--op", "ingest", "--title", "X")
-        self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn("[WARN]", r.stderr)
+        self.assertEqual(r.returncode, 2, r.stderr)
         self.assertIn("0.27.1", r.stderr)
-        self.assertIn(
+        self.assertNotIn(
             "| X", (self.root / "wiki" / "log.md").read_text(encoding="utf-8")
         )
 
-    def test_current_version_no_warn(self):
-        root2 = Path(self._tmp.name)
-        r = _run(root2, "log", "--op", "ingest", "--title", "X")
-        # 上面 setUp 用了旧版本——重建同目录为当前版本
-        # （单独 tmp 保证干净，见 test_stale_version_warns_but_writes）
-        self.assertEqual(r.returncode, 0, r.stderr)
+    def test_current_version_writes(self):
+        # goal: 验证当前 format 允许写入
+        # case: wiki 钉定当前 format 版本
+        # checks: 退出码 0、log.md 写入新条目
+        with tempfile.TemporaryDirectory() as d:
+            root = _make_wiki(d)
+            r = _run(root, "log", "--op", "ingest", "--title", "X")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertIn("| X", (root / "wiki" / "log.md").read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

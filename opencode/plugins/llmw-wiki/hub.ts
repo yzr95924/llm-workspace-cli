@@ -49,6 +49,7 @@ Reply briefly with the exact session title and the sessionID in inline code on i
 so the client renders each as a tappable session reference.
 Never write opencode:// links or URLs, never put a sessionID in a fenced code block or a markdown link,
 and never report a sessionID that llmw_wiki_prepare did not return.
+If llmw_wiki_prepare returns a non-current formatStatus, mention the format upgrade notice to the user too.
 No tool can open or switch sessions on the client: do not search for one and never claim you did.
 Tell the user to tap the reference, or to open the session by title from the Sessions list.`
 
@@ -56,6 +57,21 @@ type PrepareInput = {
   wiki: string
   sessionID?: string
   createNew?: boolean
+}
+
+const FORMAT_STATUS = {
+  current: "current",
+  older: "older",
+  newer: "newer",
+  unparsed: "unparsed",
+} as const
+type FormatStatus = (typeof FORMAT_STATUS)[keyof typeof FORMAT_STATUS]
+const FORMAT_STATUS_VALUES = new Set<FormatStatus>(Object.values(FORMAT_STATUS))
+
+type FormatState = {
+  version: string | null
+  status: FormatStatus
+  targetVersion: string
 }
 
 type WikiTarget = {
@@ -263,6 +279,33 @@ async function defaultSession(target: WikiTarget): Promise<JsonRecord> {
   }
 }
 
+function formatStateFromShow(value: unknown): FormatState | null {
+  if (!isRecord(value) || typeof value.format_status !== "string") {
+    return null
+  }
+  const status = value.format_status as FormatStatus
+  if (!FORMAT_STATUS_VALUES.has(status)) {
+    return null
+  }
+  const version = typeof value.format_version === "string" ? value.format_version : null
+  const targetVersion =
+    typeof value.target_format_version === "string" ? value.target_format_version : ""
+  return { version, status, targetVersion }
+}
+
+function formatNoticeFor(state: FormatState): string | null {
+  switch (state.status) {
+    case FORMAT_STATUS.older:
+      return `Wiki format ${state.version ?? "unknown"} is older than CLI ${state.targetVersion}; run the format upgrade flow before writing content.`
+    case FORMAT_STATUS.newer:
+      return `Wiki format ${state.version ?? "unknown"} is newer than CLI ${state.targetVersion}; update llmw before writing content.`
+    case FORMAT_STATUS.unparsed:
+      return "Wiki format version cannot be parsed; run the format upgrade flow before writing content."
+    default:
+      return null
+  }
+}
+
 async function prepareWikiSession(
   ctx: PluginContext,
   workspaceRoot: string,
@@ -289,7 +332,20 @@ async function prepareWikiSession(
   } else {
     prepared = await defaultSession(target)
   }
-  return { ...prepared, warning: result.warning }
+  const format = formatStateFromShow(result.value)
+  const formatNotice = format ? formatNoticeFor(format) : null
+  return {
+    ...prepared,
+    warning: result.warning,
+    ...(format
+      ? {
+          formatStatus: format.status,
+          formatVersion: format.version,
+          targetFormatVersion: format.targetVersion,
+        }
+      : {}),
+    ...(formatNotice ? { formatNotice } : {}),
+  }
 }
 
 function toolResult(value: unknown): { content: string } {

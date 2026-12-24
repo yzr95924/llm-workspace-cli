@@ -993,6 +993,42 @@ def main():  # pylint: disable=too-many-branches
                 )
             )
 
+    # wiki format 状态与 wiki show --json 字段跨 Python / TS 契约必须一致。
+    _format_fields = ("format_version", "format_status", "target_format_version")
+    for _label, _p in (
+        ("show JSON 字段", REPO / "llmw" / "wiki" / "manager.py"),
+        ("Hub 读取", _plugin / "hub.ts"),
+    ):
+        for _field in _format_fields:
+            stats["enum_pins"] += 1
+            if _field not in _read(_p):
+                errors.append(
+                    "[format-fields] {}（{}）缺 `{}`——wiki show --json 与 Hub 契约须同步".format(
+                        _label, _rel(_p), _field
+                    )
+                )
+    _format_statuses = ("current", "older", "newer", "unparsed")
+    for _status in _format_statuses:
+        for _label, _p, _token in (
+            (
+                "CLI 状态常量",
+                REPO / "llmw" / "content" / "upgrade.py",
+                'FORMAT_STATUS_{} = "{}"'.format(_status.upper(), _status),
+            ),
+            (
+                "Hub 状态常量",
+                _plugin / "hub.ts",
+                '{}: "{}"'.format(_status, _status),
+            ),
+        ):
+            stats["enum_pins"] += 1
+            if _token not in _read(_p):
+                errors.append(
+                    "[format-status] {}（{}）缺 `{}`——format 状态枚举 Python 与 Hub 须同步".format(
+                        _label, _rel(_p), _token
+                    )
+                )
+
     # --- 12. 语义断言豁免登记（锚点存在性） ---
     for _ex_file, _ex_anchor in PROSE_EXEMPTIONS:
         stats["exemptions"] += 1

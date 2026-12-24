@@ -635,6 +635,10 @@ def _cmd_wiki_content(args) -> int:
         return findings.explain(args.explain, as_json=_flag(args, "json"))
 
     root = _resolve_content_root(args)
+    if args.wiki_action in _FORMAT_GATED_CONTENT_ACTIONS:
+        from llmw.content import upgrade
+
+        upgrade.require_current_format(root, action=f"wiki {args.wiki_action}")
     handler = _WIKI_CONTENT_HANDLERS.get(args.wiki_action)
     if handler is None:
         # 不可达（main 的提前分派以 _WIKI_CONTENT_ACTIONS 为准）；防名单漂移后
@@ -655,6 +659,11 @@ _WIKI_CONTENT_HANDLERS = {
     "external": _run_wiki_external,
 }
 _WIKI_CONTENT_ACTIONS = frozenset(_WIKI_CONTENT_HANDLERS)
+# 操作型内容命令：execute 前要求 wiki format 与当前 CLI 一致（lint / check-fixtures /
+# upgrade / external 豁免，防升级与排障链路死锁）。
+_FORMAT_GATED_CONTENT_ACTIONS = frozenset(
+    {"ingest-diff", "import-pdf", "import-web", "write"}
+)
 
 
 def _cmd_config(ws_root: Path, args) -> int:

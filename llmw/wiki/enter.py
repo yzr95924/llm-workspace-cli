@@ -27,6 +27,8 @@ from llmw.backends import (
     build_backend_argv,
     build_backend_env,
 )
+from llmw.content import upgrade
+from llmw.content.wiki_lint import git_dirty_state
 from llmw.errors import (
     AgentLaunchFailed,
     AgentNotFound,
@@ -35,8 +37,11 @@ from llmw.errors import (
 )
 from llmw.wiki import byobu
 from llmw.wiki import store as wiki_store
+from llmw.wiki.confirm import prompt_pause, prompt_yes_no_default_yes
 from llmw.wiki.registry import resolve_wiki_path
 from llmw.workspace import local_store
+
+_SIGINT_EXIT_CODE = 128 + signal.SIGINT
 
 
 class _TargetSession(NamedTuple):
@@ -58,6 +63,13 @@ class LaunchSpec(NamedTuple):
     env: Dict[str, str]
 
 
+class _EnterFormatContext(NamedTuple):
+    wiki_path: Path
+    wiki_name: str
+    tty: bool
+    current_window_id: Optional[str]
+
+
 def _select_target_session() -> _TargetSession:
     cur = byobu.current_session()
     if cur is not None:
@@ -70,6 +82,28 @@ def _select_target_session() -> _TargetSession:
     return _TargetSession(byobu.BYOBU_SESSION, True, True, False)
 
 
+def _format_status_label(wiki_path: Path) -> str:
+    format_state = upgrade.check_format_status(wiki_path)
+    if format_state.status == upgrade.FORMAT_STATUS_CURRENT:
+        return f"{format_state.current} ({format_state.status})"
+    if format_state.status == upgrade.FORMAT_STATUS_OLDER:
+        assessment = upgrade.assess_safe_upgrade(wiki_path)
+        if assessment.safe:
+            return (
+                f"{format_state.current} -> {format_state.target} "
+                f"({format_state.status}; 可安全升级)"
+            )
+        return (
+            f"{format_state.current} -> {format_state.target} "
+            f"({format_state.status}; 需人工处理: {'; '.join(assessment.reasons)})"
+        )
+    if format_state.status == upgrade.FORMAT_STATUS_NEWER:
+        return (
+            f"{format_state.current} -> {format_state.target} ({format_state.status})"
+        )
+    return f"{format_state.status} (target {format_state.target})"
+
+
 def _print_dry_run_context(
     workspace_root: Path, spec: LaunchSpec, explicit: bool, agents_md: Path
 ) -> None:
@@ -78,6 +112,10 @@ def _print_dry_run_context(
     print(f"[llmw] workspace: {workspace_root}", file=sys.stdout)
     print(f"[llmw] wiki:      {spec.name} ({spec.wiki_path})", file=sys.stdout)
     print(f"[llmw] backend:   {spec.backend} {suffix}", file=sys.stdout)
+    print(
+        f"[llmw] format:    {_format_status_label(spec.wiki_path)}",
+        file=sys.stdout,
+    )
     print(
         "[llmw] (模型由 agent 内部自由切换；AGENTS.md 由 agent 原生加载)",
         file=sys.stdout,
@@ -350,6 +388,197 @@ def _check_enter_env(agent_bin: str, dry_run: bool, need_byobu: bool = True) -> 
         )
 
 
+def _has_other_live_window(context: _EnterFormatContext) -> bool:
+    if not byobu.byobu_available():
+        return False
+    wiki_path = context.wiki_path.resolve()
+    for row in byobu.list_windows():
+        if row.wiki != context.wiki_name or row.dead == byobu.DEAD_FLAG:
+            continue
+        if context.current_window_id and row.window_id == context.current_window_id:
+            continue
+        if row.wiki_root and Path(row.wiki_root).resolve() != wiki_path:
+            continue
+        return True
+    return False
+
+
+def _confirm_enter_despite_warning(
+    context: _EnterFormatContext, reason: str
+) -> Optional[int]:
+    if not context.tty:
+        return None
+    choice = prompt_yes_no_default_yes(f"{reason}；仍要进入 OpenCode 吗？[Y/n]: ")
+    if choice is None:
+        print("[llmw] 已取消")
+        return _SIGINT_EXIT_CODE
+    if not choice:
+        print("[llmw] 已取消")
+        return 0
+    return None
+
+
+def _warn_format_mismatch(
+    context: _EnterFormatContext, message: str, reason: str
+) -> Optional[int]:
+    print(f"[llmw] warning: {message}", file=sys.stderr)
+    return _confirm_enter_despite_warning(context, reason)
+
+
+def _report_unsafe_assessment(
+    context: _EnterFormatContext,
+    format_state: upgrade.FormatStatus,
+    assessment: upgrade.SafeUpgradeAssessment,
+) -> Optional[int]:
+    print(
+        f"[llmw] warning: wiki format {format_state.current} 落后 CLI {format_state.target}，"
+        "需走 format 升级流程（内容操作命令会被阻断）：",
+        file=sys.stderr,
+    )
+    for reason in assessment.reasons:
+        print(f"[llmw]   - {reason}", file=sys.stderr)
+    print(
+        "[llmw] hint: 进入 OpenCode 后按 upgrade 流程处理，或先跑 "
+        f"`llmw wiki --name={context.wiki_name} upgrade` 查看 diff",
+        file=sys.stderr,
+    )
+    return _confirm_enter_despite_warning(context, "format 落后且不能自动安全升级")
+
+
+def _print_safe_upgrade_plan(
+    format_state: upgrade.FormatStatus,
+    assessment: upgrade.SafeUpgradeAssessment,
+) -> None:
+    print(
+        f"[llmw] wiki format {format_state.current} -> {format_state.target}；可安全同步骨架:",
+        file=sys.stdout,
+    )
+    for action in assessment.actions:
+        suffix = f"  ({action.diff_lines} diff lines)" if action.diff_lines else ""
+        print(
+            f"[llmw]   [{action.action}] {action.file}{suffix}",
+            file=sys.stdout,
+        )
+
+
+def _print_verify_failures(result: upgrade.SafeUpgradeResult) -> None:
+    print("[llmw] error: 骨架已升级，但 fixtures 自检失败：", file=sys.stderr)
+    for failure in result.verified.get("failures") or []:
+        sev = str(failure.get("severity", "")).upper()
+        print(
+            f"[llmw]   ✗ [{sev}] {failure.get('id', '')} ({failure.get('file', '')})",
+            file=sys.stderr,
+        )
+    print("[llmw] hint: 进入 OpenCode 后按 upgrade 流程修复残留项", file=sys.stderr)
+
+
+def _print_blocked_reasons(result: upgrade.SafeUpgradeResult) -> None:
+    print("[llmw] warning: 写入前重新评估未通过安全升级判据：", file=sys.stderr)
+    for reason in result.reasons:
+        print(f"[llmw]   - {reason}", file=sys.stderr)
+
+
+def _report_safe_upgrade_result(
+    result: upgrade.SafeUpgradeResult,
+    format_state: upgrade.FormatStatus,
+) -> None:
+    if result.status == upgrade.SAFE_UPGRADE_STATUS_VERIFY_FAILED:
+        _print_verify_failures(result)
+    elif result.status == upgrade.SAFE_UPGRADE_STATUS_BLOCKED:
+        _print_blocked_reasons(result)
+    else:
+        print(f"[llmw] ✓ 骨架已升级到 {format_state.target}", file=sys.stdout)
+    for notice in result.manual_notices:
+        print(f"[llmw] notice: {notice}", file=sys.stderr)
+
+
+def _prompt_and_apply_safe_upgrade(
+    context: _EnterFormatContext,
+    format_state: upgrade.FormatStatus,
+    assessment: upgrade.SafeUpgradeAssessment,
+) -> Optional[int]:
+    _print_safe_upgrade_plan(format_state, assessment)
+    if not context.tty:
+        print(
+            f"[llmw] warning: wiki format {format_state.current} 落后 CLI {format_state.target}；"
+            "非交互启动不自动升级（内容操作命令会被阻断）",
+            file=sys.stderr,
+        )
+        return None
+
+    if git_dirty_state(context.wiki_path) is True:
+        print(
+            "[llmw] note: 当前 wiki 目录有未提交 git 改动，骨架升级会一并修改工作区文件",
+            file=sys.stderr,
+        )
+    choice = prompt_yes_no_default_yes("先升级骨架再进入？[Y/n]: ")
+    if choice is None:
+        print("[llmw] 已取消")
+        return _SIGINT_EXIT_CODE
+    if not choice:
+        print(
+            "[llmw] 已跳过升级；进入后内容操作命令会被阻断，请先走 format 升级流程",
+            file=sys.stderr,
+        )
+        return None
+    result = upgrade.apply_safe_upgrade(context.wiki_path)
+    _report_safe_upgrade_result(result, format_state)
+    if result.status != upgrade.SAFE_UPGRADE_STATUS_DONE or result.manual_notices:
+        if not prompt_pause("按回车继续进入 OpenCode（Ctrl-C 取消）: "):
+            print("[llmw] 已取消")
+            return _SIGINT_EXIT_CODE
+    return None
+
+
+def _handle_older_format(
+    context: _EnterFormatContext, format_state: upgrade.FormatStatus
+) -> Optional[int]:
+    if _has_other_live_window(context):
+        print(
+            f"[llmw] warning: wiki '{context.wiki_name}' 已有活跃前端窗口，跳过自动骨架升级"
+            f"（{format_state.current} -> {format_state.target}）",
+            file=sys.stderr,
+        )
+        return None
+    assessment = upgrade.assess_safe_upgrade(context.wiki_path)
+    if not assessment.safe:
+        return _report_unsafe_assessment(context, format_state, assessment)
+    return _prompt_and_apply_safe_upgrade(context, format_state, assessment)
+
+
+def _build_enter_format_context(
+    wiki_path: Path, name: str, tty: bool
+) -> _EnterFormatContext:
+    current = byobu.current_window() if os.environ.get("TMUX") else None
+    return _EnterFormatContext(
+        wiki_path=wiki_path,
+        wiki_name=name,
+        tty=tty,
+        current_window_id=current.window_id if current else None,
+    )
+
+
+def _pre_enter_format_check(context: _EnterFormatContext) -> Optional[int]:
+    format_state = upgrade.check_format_status(context.wiki_path)
+    if format_state.status == upgrade.FORMAT_STATUS_CURRENT:
+        return None
+    if format_state.status == upgrade.FORMAT_STATUS_NEWER:
+        return _warn_format_mismatch(
+            context,
+            f"wiki format {format_state.current} 领先 CLI {format_state.target}："
+            "请更新 llmw（内容操作命令会被阻断）",
+            f"wiki format {format_state.current} 领先 CLI {format_state.target}",
+        )
+    if format_state.status == upgrade.FORMAT_STATUS_UNPARSED:
+        return _warn_format_mismatch(
+            context,
+            "无法解析 AGENTS.md 的 Wiki Format 版本"
+            f"（当前 CLI 支持 {format_state.target}）；内容操作命令会被阻断",
+            "无法解析 wiki format 版本",
+        )
+    return _handle_older_format(context, format_state)
+
+
 def enter(
     workspace_root: Path,
     name: str,
@@ -370,7 +599,8 @@ def enter(
     _warn_missing_context(name, agents_md, meta_p)
 
     backend, explicit = _resolve_backend(workspace_root)
-    in_place = not new_window and _has_tty()
+    tty = _has_tty()
+    in_place = not new_window and tty
     # 原地启动在 tmux 外不需要 byobu；tmux 内要改名 / 打标
     need_byobu = (not in_place) or bool(os.environ.get("TMUX"))
     _check_enter_env(backend, dry_run, need_byobu=need_byobu)  # backend 值即二进制名
@@ -387,6 +617,11 @@ def enter(
     if dry_run:
         _print_dry_run_plan(workspace_root, spec, explicit, agents_md)
         return 0
+
+    context = _build_enter_format_context(wiki_path, name, tty)
+    exit_code = _pre_enter_format_check(context)
+    if exit_code is not None:
+        return exit_code
     return _spawn(spec)
 
 

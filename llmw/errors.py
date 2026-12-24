@@ -106,6 +106,13 @@ class LegacyTableCorrupt(LlmwError):
     user_message = "legacy_paths.toml 损坏"
 
 
+class WikiFormatMismatch(LlmwError):
+    """wiki format 与当前 CLI 不一致（落后 / 领先 / 无法解析）——内容操作命令拒绝执行。"""
+
+    exit_code = 2
+    user_message = "wiki format 版本与当前 CLI 不一致"
+
+
 class InvalidWikiName(LlmwError):
     exit_code = 1
     user_message = "wiki 名格式非法"

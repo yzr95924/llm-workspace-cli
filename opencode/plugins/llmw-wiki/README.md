@@ -22,7 +22,7 @@ OpenCode V2 插件包：server 插件维护 wiki session 标题并提供 Wiki Hu
   `Wiki Hub — <workspace目录名>` session，目录固定为 workspace 根；同 ID 已存在时先校验归属，不接管其他 session。
 - `metadata.llmw` 保存 `role="wiki-hub"` 和 `workspaceRoot`；现有标题同步和 `llmw-wiki-sync` 都跳过 Hub。
 - 专用提示词通过 session instruction entry `llmw-wiki-hub` 注入，只附着到 Hub；重载时内容不变则不重复写入。
-- `llmw_wiki_list` 复用 `llmw list --json` 读取注册表；`llmw_wiki_prepare` 复用 `llmw wiki show --json` 校验路径。
+- `llmw_wiki_list` 复用 `llmw list --json` 读取注册表；`llmw_wiki_prepare` 复用 `llmw wiki show --json` 校验路径，并透传 `formatStatus` / `formatNotice` 提示 wiki format 与 CLI 不一致。
 - 准备目标 session 时，没有可用会话才新建；只有一个时返回该会话；多个时返回最近的根目录、未归档会话供选择。
   明确 `createNew` 时直接新建，指定 `sessionID` 时只校验并返回，不自动发送 prompt。
 - 两个工具只在 Hub 可见和可调用；插件执行时再次校验 session、metadata 和 workspace 目录。

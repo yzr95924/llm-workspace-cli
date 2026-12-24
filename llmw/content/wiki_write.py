@@ -2,7 +2,7 @@
 """wiki_write — 机械字节写操作（子命令 log / index / touch / new）。
 
 准入：输出字节是输入的纯函数且 lint 可验证产物；**默认路径不是闸门**——agent 遇到
-脚本不支持的形态退到 Edit/Write 不算违规。版本错位（wiki 钉定 format ≠ 当前）只警告不阻断。
+脚本不支持的形态退到 Edit/Write 不算违规。
 退出码：0 = 成功（含 no-op）；2 = 运行错误 / 参数错误。命令示例见 `llmw wiki write --help`。
 """
 
@@ -20,10 +20,6 @@ from llmw.content.page_types import (
     TYPE_TO_SECTION,
     WIKI_SUBDIRS,
 )
-from llmw.content.wiki_lint import (
-    CURRENT_WIKI_FORMAT,
-    parse_format_version,
-)
 from llmw.fsutil import atomic_write
 
 _FRONTMATTER_RE = re.compile(r"^---\n(.*?)\n---\n?", re.DOTALL)
@@ -34,17 +30,6 @@ _PLACEHOLDER_RE = re.compile(r"^_\s*（暂无内容）\s*_$")
 
 def _now():
     return datetime.now().strftime("%Y-%m-%d %H:%M")
-
-
-def _warn_version(wiki_root):
-    """AGENTS.md 末尾当前配置表钉定版本与 SKILL 不一致时打警告（stderr，不阻断）"""
-    pinned = parse_format_version(Path(wiki_root))
-    if pinned and pinned != CURRENT_WIKI_FORMAT:
-        print(
-            f"[WARN] wiki 钉定 format {pinned}，与 SKILL {CURRENT_WIKI_FORMAT} 不一致——"
-            f"建议先跑 `llmw wiki upgrade --apply` 完成升级再写入",
-            file=sys.stderr,
-        )
 
 
 def _log_body_start(text):
@@ -519,7 +504,6 @@ def build_subparsers(sub) -> None:
 
 def dispatch(wiki_root, args) -> int:
     """cli.py write dispatch 入口：按 args.func 分派到 cmd_*。"""
-    _warn_version(wiki_root)
     err, code = args.func(wiki_root, args)
     if err:
         print(err, file=sys.stderr)
