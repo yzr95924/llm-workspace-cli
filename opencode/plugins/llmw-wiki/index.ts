@@ -15,6 +15,11 @@ const ID = "llmw-wiki"
 const RESYNC_DELAY_MS = 1000
 const EVENT_TYPES = ["session.created", "session.renamed", "session.moved"]
 const MANAGED_KEYS = ["wiki", "wikiRoot", "prefix"] as const
+const WIKI_SKILL_PROMPT =
+  "Wiki workspace reminder: this session is inside an llmw wiki. Before any wiki query, archive, " +
+  "ingest, lint, or format-upgrade work—including short follow-up requests—load the " +
+  "`yzr-llm-wiki-management` skill and follow its workflows. Resolve the wiki root from the " +
+  "session working directory; do not assume `LLM_WIKI_ROOT` is set."
 
 type WikiInfo = {
   name: string
@@ -263,9 +268,22 @@ export default {
       // Keep title sync running when the Hub cannot register: only the llmw_wiki tools are lost.
       console.error(`[llmw-wiki] Hub registration failed: ${String(error)}`)
     }
+    let disposeSkill = async () => {}
+    if (findWiki(ctx.location.directory)) {
+      try {
+        const registration = await ctx.session.hook("context", (event) => {
+          if (Array.isArray(event.system)) {
+            event.system.push({ type: "text", text: WIKI_SKILL_PROMPT })
+          }
+        })
+        disposeSkill = registration.dispose
+      } catch (error) {
+        console.error(`[llmw-wiki] skill prompt registration failed: ${String(error)}`)
+      }
+    }
     return async () => {
       controller.abort()
-      await Promise.all([events, disposeHub()])
+      await Promise.all([events, disposeHub(), disposeSkill()])
     }
   },
 }

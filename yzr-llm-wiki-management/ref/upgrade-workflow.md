@@ -12,28 +12,27 @@ index / log / tags / SCRIPTS.md 的骨架段变化经 `--yes` 确认后可丢弃
 2. Dry-run：
 
    ```bash
-   llmw wiki --path="$LLM_WIKI_ROOT" upgrade --json
+   llmw wiki --path=<wiki-root> upgrade --json
    ```
 
    先看 `plan[].dropped_sections` 与 diff，再决定是否 apply
 3. 有 diff（含 growth-graft）或 `dropped_sections` 时，`--apply` 不加
-   `--yes` 会停在 `blocked_drift`。仅当三条同时成立才可直接 `--apply --yes`：
-   - `dropped_sections` 为空
-   - `agents_md_pristine` 为 `true`；`false` 呈用户裁定，`null` 问用户
-   - 计划不含 `gitignore-block` diff
-4. 跑 `llmw wiki --path="$LLM_WIKI_ROOT" lint --check-version`；有 fixtures 不合规时
+   `--yes` 会停在 `blocked_drift`。仅当 dry-run JSON 的 `safe_auto_upgrade` 为
+   `true` 时可直接 `--apply --yes`；为 `false` 时按 `safe_upgrade_reasons` 与
+   `manual_notices` 呈用户裁定，不自行改骨架
+4. 跑 `llmw wiki --path=<wiki-root> lint --check-version`；有 fixtures 不合规时
    加 `--apply --json` 取 `upgrade_plan`，按 `fixtures_actions[].to_action` 与
    `agent_rules` 编辑文件
 5. 复跑：
 
    ```bash
-   llmw wiki --path="$LLM_WIKI_ROOT" upgrade --apply --json
-   llmw wiki --path="$LLM_WIKI_ROOT" lint --check-version
+   llmw wiki --path=<wiki-root> upgrade --apply --json
+   llmw wiki --path=<wiki-root> lint --check-version
    ```
 
 6. 按终态收口：
    - `done` 且 `needs_upgrade` 为 `false`：完成
-   - `blocked_drift`：按上述三条判据重新裁定
+   - `blocked_drift`：按 dry-run 的 `safe_upgrade_reasons` 重新裁定
    - `done_with_residue`：逐项读 `residue[].note`，用户裁定后修完复跑
    - `verify_failed`：按 `verified.failures` 修完复跑
    - `error`：读 `error` 与 `hint`；metadata 缺字段须修复，版本领先须更新 CLI；
@@ -45,7 +44,7 @@ index / log / tags / SCRIPTS.md 的骨架段变化经 `--yes` 确认后可丢弃
 
 旧实例的 `raw/discussions/` 不自动迁移：由用户执行（目标不存在时 `mv raw/discussions
 discussions`；目标已存在时由用户合并内容后删旧目录）。合并后跑
-`llmw wiki --path="$LLM_WIKI_ROOT" lint` 确认 `source-in-discussions` 消失，再
+`llmw wiki --path=<wiki-root> lint` 确认 `source-in-discussions` 消失，再
 `grep -rn "raw/discussions" wiki/` 找出正文与 frontmatter 残留引用逐处更新或删除——
 正文旧路径引用不在 lint 覆盖内，不能以 lint 绿灯为验收依据。
 

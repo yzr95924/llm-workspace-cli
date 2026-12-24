@@ -941,6 +941,21 @@ def main():  # pylint: disable=too-many-branches
 
     _plugin = REPO / "opencode" / "plugins" / "llmw-wiki"
 
+    # wiki skill 名称跨 SKILL frontmatter、install 分发与 OpenCode 插件提示一致。
+    _skill_name = "yzr-llm-wiki-management"
+    for _label, _p in (
+        ("SKILL frontmatter", WIKI_SKILL / "SKILL.md"),
+        ("install 分发", REPO / "scripts" / "install.sh"),
+        ("插件提示", _plugin / "index.ts"),
+    ):
+        stats["enum_pins"] += 1
+        if _skill_name not in _read(_p):
+            errors.append(
+                "[skill-name] {}（{}）缺 `{}`——skill 名跨分发与插件提示须同步".format(
+                    _label, _rel(_p), _skill_name
+                )
+            )
+
     # TUI 客户端报告标签名钉住：TypeScript 写入端与 Python 读取端必须共用同一常量值。
     _client_tag = "@llmw_opencode_client"
     for _label, _p in (

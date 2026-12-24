@@ -136,7 +136,8 @@ Mobile 把回复里的 sessionID 渲染成可点击的会话引用，点击即�
 `llmw-wiki` 包含 server 插件与 TUI 插件：
 
 - server 插件给来源于 llmw wiki 的 session 标题加 `[wiki名]` 前缀（前缀后带一个空格），并维护
-  `metadata.llmw`；存量标题默认只预览，确认后用 `llmw-wiki-sync --apply` 回写。
+  `metadata.llmw`；存量标题默认只预览，确认后用 `llmw-wiki-sync --apply` 回写。wiki location 的
+  `context` hook 会动态提醒 session 在内容操作前加载 `yzr-llm-wiki-management` skill。
 - TUI 插件把客户端当前 session 和已打开 tabs 写入所在 tmux 窗口的
   `@llmw_opencode_client`；该标签是临时报告，不是持久 session 账本。
 - 非 llmw 窗口不会被 TUI 插件打标；插件未加载或尚未上报时，`status` 显示 `unreported`。
@@ -172,6 +173,8 @@ Mobile 把回复里的 sessionID 渲染成可点击的会话引用，点击即�
 - `wiki enter` 启动前检查 format：落后且满足安全判据（无手改、无自定义段丢失、无骨架缺失、
   无 legacy 路径变更）时在 TTY 下询问是否先同步骨架再进入；有冲突或非 TTY 只告警不阻断。
 - Wiki Hub 的 `llmw_wiki_prepare` 复用 `wiki show --json` 的 format 状态并提示非当前版本。
+- `llmw wiki --path=DIR upgrade --json` dry-run 输出 `safe_auto_upgrade`、`safe_upgrade_reasons`
+  与 `manual_notices`；桌面 `enter` 与会话内升级流程共用同一判据。
 
 ### 关闭与中断
 

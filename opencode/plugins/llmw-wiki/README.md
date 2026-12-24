@@ -8,6 +8,8 @@ OpenCode V2 插件包：server 插件维护 wiki session 标题并提供 Wiki Hu
 ## 行为
 
 - 从 session 的 `location.directory` 向上查找最近的 `wiki_metadata.toml`，所在目录即 wiki 根。
+- 在 wiki location 的 `context` hook 注入轻提示：内容操作前加载 `yzr-llm-wiki-management` skill，
+  并从 session 工作目录解析 wiki 根（不依赖 `LLM_WIKI_ROOT`）。
 - 前缀只包含 wiki 名，不包含 `main` 等客户端 suffix。
 - `session.created` 与 `session.renamed`：保留 OpenCode 自动标题或用户标题，幂等补前缀。
 - `session.moved`：移动到其他 wiki 时更换前缀；移出 wiki 时移除本插件写入的前缀。
@@ -15,6 +17,7 @@ OpenCode V2 插件包：server 插件维护 wiki session 标题并提供 Wiki Hu
 - `metadata.llmw` 保存 `wiki`、`wikiRoot`、`prefix`，用于识别归属和移除旧前缀；其他 metadata 字段保留。
 
 除确保 Hub 及其 session 级 instruction 外，插件启动和重连不会修改其他存量 session，避免加载插件时未经确认批量改标题。
+wiki location 的 skill 提示通过 `context` hook 动态注入 system prompt，不写指令条目或 session 数据。
 
 ## Wiki Hub
 

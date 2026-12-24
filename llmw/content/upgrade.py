@@ -675,6 +675,15 @@ def assess_safe_upgrade(wiki_root: Path) -> SafeUpgradeAssessment:
     return _assess_safe_upgrade_plan(wiki_root).assessment
 
 
+def _safe_upgrade_json_fields(wiki_root: Path) -> Dict[str, object]:
+    assessment = assess_safe_upgrade(wiki_root)
+    return {
+        "safe_auto_upgrade": assessment.safe,
+        "safe_upgrade_reasons": list(assessment.reasons),
+        "manual_notices": list(assessment.manual_notices),
+    }
+
+
 def apply_safe_upgrade(wiki_root: Path) -> SafeUpgradeResult:
     upgrade_plan = _assess_safe_upgrade_plan(wiki_root)
     assessment = upgrade_plan.assessment
@@ -758,6 +767,7 @@ def run_upgrade(wiki_root: Path, *, dry_run: bool = True, yes: bool = False, as_
             "current_format": current_format,
             "target_format": WIKI_FORMAT_VERSION,
             "agents_md_pristine": pristine,
+            **_safe_upgrade_json_fields(wiki_root),
             "planned": changed_out,
             "residue": [],
             "verified": {"error": 0, "warn": 0, "pass": 0, "skip": 0},
@@ -796,6 +806,7 @@ def run_upgrade(wiki_root: Path, *, dry_run: bool = True, yes: bool = False, as_
             "current_format": current_format,
             "target_format": WIKI_FORMAT_VERSION,
             "agents_md_pristine": pristine,
+            **_safe_upgrade_json_fields(wiki_root),
             "plan": plan_out,
         }
         if as_json:

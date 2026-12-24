@@ -78,7 +78,7 @@
       "prompt": "这个 wiki 的 format 版本漂移了，升级它。",
       "expectations": [
         "先 `llmw wiki upgrade --json` dry-run 看计划，逐项确认 `plan[].dropped_sections` 后才决定 --apply",
-        "三判据（dropped_sections 为空 / agents_md_pristine / 不含 gitignore-block）不满足时不 --apply --yes，呈用户裁定；自行批准的在交付说明注明判据已核",
+        "dry-run JSON 的 `safe_auto_upgrade` 为 false 时不 --apply --yes，按 `safe_upgrade_reasons` / `manual_notices` 呈用户裁定；自行批准的在交付说明注明判据已核",
         "升级期不调用 `llmw wiki write`、不追加 log 条目",
         "过程中跑 `llmw wiki lint --check-version`；有 fixtures 不合规时取 `upgrade_plan` 按其落地",
         "安全分支收尾用 `llmw wiki upgrade --apply --json`（不带 --yes）与 `llmw wiki lint --check-version` 验证终态；阻断分支只把裁定请求写入 outputs，不 apply、不追加 log"

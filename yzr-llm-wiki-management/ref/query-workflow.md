@@ -38,9 +38,9 @@
    依赖 discussions、新 raw 或外部仓新事实的结论先转正式 source 页再归档；
    归档页只引用 wiki 内页
 7. 同步收尾（所有正文编辑完成后统一执行）：
-   - 改过正文的每页跑 `llmw wiki --path="$LLM_WIKI_ROOT" write touch <page>`
-   - 新建页跑 `llmw wiki --path="$LLM_WIKI_ROOT" write index add <page>`；改过既有
+   - 改过正文的每页跑 `llmw wiki --path=<wiki-root> write touch <page>`
+   - 新建页跑 `llmw wiki --path=<wiki-root> write index add <page>`；改过既有
      reviewed 页正文后也重新 `index add` 刷新徽标
-   - 记 `llmw wiki --path="$LLM_WIKI_ROOT" write log --op=query --title="<title>"`
-8. 跑 `llmw wiki --path="$LLM_WIKI_ROOT" lint --severity=error`：本次改动不引入
+   - 记 `llmw wiki --path=<wiki-root> write log --op=query --title="<title>"`
+8. 跑 `llmw wiki --path=<wiki-root> lint --severity=error`：本次改动不引入
    error 级 finding（既有 finding 列入交付说明）

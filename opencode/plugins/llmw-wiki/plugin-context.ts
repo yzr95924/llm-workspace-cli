@@ -70,6 +70,7 @@ export type PluginContext = {
       callback: (event: {
         sessionID: string
         tools: Record<string, unknown>
+        system: { type: "text"; text: string }[]
       }) => void,
     ): Promise<Registration>
   }
