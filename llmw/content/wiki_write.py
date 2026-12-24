@@ -248,6 +248,8 @@ def _add_index_entry(wiki_root, index_path, text, rel, link):
         return f"index add 目标页不存在：{rel}", 1
     page_text = page_path.read_text(encoding="utf-8", errors="replace")
     fm = parse_frontmatter_simple(page_text)
+    if str(fm.get("archived", "")).strip() == "true":
+        return f"index add 目标页已归档（archived=true），不写入 index：{rel}", 1
     title = str(fm.get("title", "")).strip()
     if not title:
         return "index add 需要目标页 frontmatter 含非空 title", 1

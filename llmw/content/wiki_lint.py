@@ -1048,6 +1048,41 @@ def check_archived_in_index(wiki_root: Path) -> List[str]:
     return findings
 
 
+def check_archived_page_references(wiki_root: Path) -> List[str]:
+    """未归档页 frontmatter 是否引用归档页（related / compared / synthesis sources）。"""
+    findings = []  # type: List[str]
+    pages = find_md_files(wiki_root)
+    for sub in WIKI_SUBDIRS:
+        for p in pages[sub]:
+            if not p.is_file():
+                continue
+            text = p.read_text(encoding="utf-8", errors="replace")
+            fm = parse_frontmatter_simple(text)
+            rel = p.relative_to(wiki_root).as_posix()
+            page_type = str(fm.get("type", "")).strip()
+            fields = ["related", "compared"]
+            if page_type == "synthesis":
+                fields.append("sources")
+            for field_name in fields:
+                items = fm.get(field_name, [])
+                if not isinstance(items, list) or not items:
+                    continue
+                for item in items:
+                    if not isinstance(item, str) or is_external_url(item):
+                        continue
+                    parts = _lexical_parts(item)
+                    if parts is None:
+                        continue
+                    target = wiki_root / "wiki" / "/".join(parts)
+                    if target.is_file() and _is_archived_page(target):
+                        target_rel = target.relative_to(wiki_root).as_posix()
+                        findings.append(
+                            f"archived-page-referenced: {rel} `{field_name}` 引用归档页 {target_rel}——"
+                            f"改指向替代页或移除引用"
+                        )
+    return findings
+
+
 def check_index_entry_drift(wiki_root: Path) -> List[str]:
     """index.md 条目与被链页 frontmatter 的 title/description 漂移。"""
     findings = []
@@ -1077,7 +1112,7 @@ def check_index_entry_drift(wiki_root: Path) -> List[str]:
                 f"但 {rel} frontmatter title='{expected_title}'——"
                 f"用 `llmw wiki write index add` 刷新"
             )
-        elif expected_desc and actual_desc != expected_desc:
+        elif actual_desc != expected_desc:
             rel = target.relative_to(wiki_root).as_posix()
             findings.append(
                 f"index-entry-drift: wiki/index.md 条目 description='{actual_desc[:50]}' "
@@ -1210,6 +1245,9 @@ def run(
 
     # 归档页仍在 index 检查（find_md_files 排除了归档页，index 条目仍在）
     all_findings.extend(check_archived_in_index(wiki_root))
+
+    # 未归档页 frontmatter 引用归档页检查（归档页不在 find_md_files 未归档页集合内）
+    all_findings.extend(check_archived_page_references(wiki_root))
 
     # index title/description 漂移检查
     all_findings.extend(check_index_entry_drift(wiki_root))

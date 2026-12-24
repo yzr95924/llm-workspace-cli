@@ -75,12 +75,7 @@ source 页，跨主题才拆。
    参考来源就不新建，建页与追加阈值见
    [章节](page-templates.md#生命周期与归档)
 5. 新建 entity / concept 页后回看既有 source 页，补上应指向新页的交叉引用
-6. **所有正文编辑（含交叉引用追加）全部完成后**，对本批改过正文的每页跑
-   `llmw wiki write touch <page>`
-7. 逐页跑 `llmw wiki write index add <page>`
-8. 写 log：单份用 `llmw wiki write log --op=ingest --title="<title>" --raw="raw/<path>"`；
-   3 份及以上用 `llmw wiki write log --op=ingest --bulk --topic="<主题>" --count=<N>` 只记
-   一条。external 目录源不传 `--raw`（该 flag 只接受文件）
+6. 改完按[章节](#收尾)执行
 
 ## 重摄取
 
@@ -88,9 +83,21 @@ source 页，跨主题才拆。
 
 1. 定位引用该 raw 的 source 页，先读旧页
 2. 同路径更新：原地增量更新对应章节，保留仍成立的内容与既有交叉链接
-3. 新版独立文件：并存时标出版本演进；新替旧时归档旧页并建新 source 页
+3. 新版独立文件：并存时标出版本演进；新替旧时按
+   [章节](page-templates.md#生命周期与归档)归档旧页并建新 source 页
 4. 仅当核心结论、数字或适用条件变化时，用 `grep` 找引用该页的下游内容页，同步修订
    或按[章节](page-templates.md#矛盾处理)处理
+5. 改完按[章节](#收尾)执行
+
+## 收尾
+
+本流程中**所有正文编辑（含交叉引用追加）全部完成后**统一执行：
+
+- 对本批改过正文的每页跑 `llmw wiki write touch <page>`
+- 逐页跑 `llmw wiki write index add <page>`
+- 写 log：单份用 `llmw wiki write log --op=ingest --title="<title>" --raw="raw/<path>"`；
+  3 份及以上用 `llmw wiki write log --op=ingest --bulk --topic="<主题>" --count=<N>` 只记
+  一条。external 目录源不传 `--raw`（该 flag 只接受文件）
 
 ## 验证
 

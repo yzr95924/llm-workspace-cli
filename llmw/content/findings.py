@@ -206,6 +206,11 @@ FINDINGS = {
         "`contradictions` 指向的页面不存在",
         "修正路径或补页",
     ),
+    "archived-page-referenced": FindingSpec(
+        "warn",
+        "未归档页 frontmatter 的 `related` / `compared` 或 synthesis 的 `sources` 指向已归档页（archived=true）",
+        "改指向替代页或移除引用；确需提及历史页时写进正文并注明已归档",
+    ),
     "duplicate-title": FindingSpec(
         "warn",
         "同一 `title` 出现在多个未归档 wiki 页",

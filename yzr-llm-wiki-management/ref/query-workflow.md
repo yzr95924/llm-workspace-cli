@@ -5,7 +5,8 @@
 ## 流程
 
 1. 读 wiki 根 `AGENTS.md` 与 `wiki/index.md`；用问题关键词检索 `discussions/` 的文件名
-   与正文，只读直接相关草稿；候选页不足或证据不够时对 `wiki/` 做全域关键词搜索
+   与正文，只读直接相关草稿（跳过已标转正 / 废弃的草稿）；候选页不足或证据不够时对
+   `wiki/` 做全域关键词搜索
 2. 按 index、页面标题、`tags` 和入链定位候选页；只读直接相关页面（3-10 页
    为常见范围，候选不足时不硬凑、候选过多时分批读）。raw 默认不读，只有 source 摘要
    与 raw 疑似矛盾时回查；log 只帮判断近期动作，不当证据
@@ -35,17 +36,21 @@
    ```
 
    类型字段与正文规格见[章节](page-templates.md#页面规格)。
-   comparison 手动补 `compared:`；synthesis 手动补 `threads:` 与 `sources:`。
+   comparison 手动补 `compared:`；synthesis 手动补 `threads:`，`sources:` 用
+   `llmw wiki write new --sources=<path>` 传入（按 wiki/ 内容根相对路径）。
    依赖 discussions、新 raw 或外部仓新事实的结论先转正式 source 页再归档；
    归档页只引用 wiki 内页
 
 ## 交互补充与修订
 
 - 尚无定论的讨论留在 `discussions/`，不写入 `wiki/`
+- 草稿结论已正式进入 `wiki/` 或已废弃时，交用户决定删除、移入 `raw/articles/` 转正，
+  或在草稿顶部标注“已转正至 `<page>` / 已废弃”
 - 新外部事实（含代码发现、网页调研）：先有 `raw/` 原始资料并建 source 页，再链到对应页
 - 基于既有 wiki 的整理或推导：直接修订对应页，用脚注或链接溯源既有页
 - 用户个人的经验 / 判断：可融入对应页，标注性质与日期，与有 raw 支撑的事实分开
 - 修订已有页时按[章节](page-templates.md#写作规则)写入，同步更新过时的 `description`
+- 归档、合并或拆分已有页按[章节](page-templates.md#生命周期与归档)执行
 - 改完按[章节](#收尾)执行
 
 ## 收尾

@@ -18,7 +18,7 @@ const EVENT_TYPES = ["session.created", "session.renamed", "session.moved"]
 const MANAGED_KEYS = ["wiki", "wikiRoot", "prefix"] as const
 const WIKI_SKILL_PROMPT =
   "Wiki workspace reminder: this session is inside an llmw wiki. Before any wiki query, archive, " +
-  "ingest, lint, or format-upgrade work—including short follow-up requests—load the " +
+  "ingest, revise, supplement, merge, lint, or format-upgrade work—including short follow-up requests—load the " +
   "`yzr-llm-wiki-management` skill and follow its workflows. Resolve the wiki root from the " +
   "session working directory; do not assume `LLM_WIKI_ROOT` is set."
 

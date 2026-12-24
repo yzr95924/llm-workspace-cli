@@ -155,7 +155,10 @@ def _slug_error(slug: str) -> str | None:
 def _article_path(wiki_root: Path, slug: str) -> Path | None:
     path = wiki_root / "raw" / "articles" / f"{slug}.md"
     if path.exists():
-        print(f"目标 Markdown 已存在（导入不覆盖）: {path}", file=sys.stderr)
+        print(
+            f"目标 Markdown 已存在（导入不覆盖）: {path}；复用既有 raw，或为本次导入选择新的 --slug",
+            file=sys.stderr,
+        )
         return None
     return path
 
