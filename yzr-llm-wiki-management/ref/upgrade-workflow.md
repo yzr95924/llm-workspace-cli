@@ -12,7 +12,7 @@ entity/concept/source/comparison/synthesis 页）；index / log / tags / SCRIPTS
 2. Dry-run：
 
    ```bash
-   llmw wiki --path=<wiki-root> upgrade --json
+   llmw wiki upgrade --json
    ```
 
    先看 `plan[].dropped_sections` 与 diff，再决定是否 apply
@@ -23,7 +23,7 @@ entity/concept/source/comparison/synthesis 页）；index / log / tags / SCRIPTS
 4. `--apply --json` 输出终态，按终态收口：
    - `done`：完成
    - `verify_failed`：按 `verified.failures[]` 的 `id` / `file` / `expected` / `actual`
-     逐项修；可单跑 `llmw wiki --path=<wiki-root> check-fixtures --json` 查看全部
+     逐项修；可单跑 `llmw wiki check-fixtures --json` 查看全部
      fixtures 检查项；修完复跑 `upgrade --apply --json`
    - `done_with_residue`：逐项读 `residue[].note`，用户裁定后修完复跑
    - `blocked_drift`：按 dry-run 的 `safe_upgrade_reasons` 重新裁定
@@ -36,7 +36,7 @@ entity/concept/source/comparison/synthesis 页）；index / log / tags / SCRIPTS
 
 旧实例的 `raw/discussions/` 不自动迁移：由用户执行（目标不存在时 `mv raw/discussions
 discussions`；目标已存在时由用户合并内容后删旧目录）。合并后跑
-`llmw wiki --path=<wiki-root> lint` 确认 `source-in-discussions` 消失，再
+`llmw wiki lint` 确认 `source-in-discussions` 消失，再
 `grep -rn "raw/discussions" wiki/` 找出正文与 frontmatter 残留引用逐处更新或删除——
 正文旧路径引用不在 lint 覆盖内，不能以 lint 绿灯为验收依据。
 

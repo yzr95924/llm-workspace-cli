@@ -6,7 +6,7 @@ source 页，跨主题才拆。
 ## 准备
 
 1. 读 wiki 根 `AGENTS.md`、`wiki/index.md`、`wiki/log.md` 最近约 30 行、`wiki/tags.md`
-2. 跑 `llmw wiki --path=<wiki-root> ingest-diff --json`，按
+2. 跑 `llmw wiki ingest-diff --json`，按
    `untracked` / `log-only-no-source-page` 逐项处理；raw/ 下既有
    PDF、图片等非文本素材只有用户点名或另有清单时才逐个处理（新 PDF / 网页参考
    走下方导入流程）
@@ -21,7 +21,7 @@ source 页，跨主题才拆。
    公式 / 表格 / 页码齐全）：
 
    ```bash
-   llmw wiki --path=<wiki-root> import-pdf --source=<PATH_OR_URL> [--slug=<slug>]
+   llmw wiki import-pdf --source=<PATH_OR_URL> [--slug=<slug>]
    ```
 
 2. 正文行内数学更需要准确时加 `--converter-arg=--vlm`（docmind 增强链路，更慢更贵）；
@@ -44,7 +44,7 @@ source 页，跨主题才拆。
 2. 在同一个 wiki 的 OpenCode session 内导入：
 
    ```bash
-   llmw wiki --path=<wiki-root> import-web --source=<URL> [--slug=<slug>]
+   llmw wiki import-web --source=<URL> [--slug=<slug>]
    ```
 
    CLI 从当前 session 的已完成 WebFetch 历史取结果，不重新请求网页；同一 URL
@@ -68,7 +68,7 @@ source 页，跨主题才拆。
    [章节](page-templates.md#写作规则)；slug 默认来自 raw 文件名）。命令模板：
 
    ```bash
-   llmw wiki --path=<wiki-root> write new --type=source --slug=<s> --title=<t> --sources=raw/<p> --description=<d> --tags=<g>
+   llmw wiki write new --type=source --slug=<s> --title=<t> --sources=raw/<p> --description=<d> --tags=<g>
    ```
 
 4. 发现矛盾走[章节](page-templates.md#矛盾处理)；entity / concept 先搜索既有页，能追加
@@ -76,15 +76,15 @@ source 页，跨主题才拆。
    [章节](page-templates.md#生命周期与归档)
 5. 新建 entity / concept 页后回看既有 source 页，补上应指向新页的交叉引用
 6. **所有正文编辑（含交叉引用追加）全部完成后**，对本批改过正文的每页跑
-   `llmw wiki --path=<wiki-root> write touch <page>`
-7. 逐页跑 `llmw wiki --path=<wiki-root> write index add <page>`
-8. 写 log：单份用 `llmw wiki --path=<wiki-root> write log --op=ingest --title="<title>" --raw="raw/<path>"`；
-   3 份及以上用 `llmw wiki --path=<wiki-root> write log --op=ingest --bulk --topic="<主题>" --count=<N>` 只记
+   `llmw wiki write touch <page>`
+7. 逐页跑 `llmw wiki write index add <page>`
+8. 写 log：单份用 `llmw wiki write log --op=ingest --title="<title>" --raw="raw/<path>"`；
+   3 份及以上用 `llmw wiki write log --op=ingest --bulk --topic="<主题>" --count=<N>` 只记
    一条。external 目录源不传 `--raw`（该 flag 只接受文件）
 
 ## 验证
 
-1. 重跑 `llmw wiki --path=<wiki-root> ingest-diff --json`：本次范围内、该命令
+1. 重跑 `llmw wiki ingest-diff --json`：本次范围内、该命令
    可发现的文件不再待处理。顺延项与非文本素材的处理结果在交付说明列明
-2. 跑 `llmw wiki --path=<wiki-root> lint --severity=error`：本次新建 / 编辑的页面
+2. 跑 `llmw wiki lint --severity=error`：本次新建 / 编辑的页面
    不引入 error 级 finding（既有 finding 不要求本次修完，在交付说明列明）

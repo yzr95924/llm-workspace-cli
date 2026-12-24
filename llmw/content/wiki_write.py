@@ -479,7 +479,11 @@ def build_subparsers(sub) -> None:
     p_new.add_argument("--title", required=True)
     p_new.add_argument("--description", default="")
     p_new.add_argument("--tags", default="", help="逗号分隔 tag 列表")
-    p_new.add_argument("--sources", action="append", help="raw/ 相对路径（type=source 必填，可重复）")
+    p_new.add_argument(
+        "--sources",
+        action="append",
+        help="sources 路径（source 页填 raw/ 相对路径且必填；synthesis 页填 wiki/ 内容页相对路径；可重复）",
+    )
     p_new.set_defaults(func=cmd_new)
 
 

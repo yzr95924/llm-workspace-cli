@@ -170,8 +170,8 @@ Mobile 把回复里的 sessionID 渲染成可点击的会话引用，点击即�
 
 - `ingest-diff` / `import-pdf` / `import-web` / `write` 执行前要求 wiki format 与当前 CLI 一致；
   落后、领先或无法解析时退出码 2 阻断执行（`upgrade` / `lint` / `check-fixtures` / `external` 等诊断与升级命令豁免）。
-- `wiki enter` 启动前检查 format：落后且满足安全判据（无手改、无自定义段丢失、无骨架缺失、
-  无 legacy 路径变更）时在 TTY 下询问是否先同步骨架再进入；有冲突或非 TTY 只告警不阻断。
+- `wiki enter` 启动前检查 format：落后且满足安全判据（无手改、无自定义段丢失、无骨架缺失）
+  时在 TTY 下询问是否先同步骨架再进入；有冲突或非 TTY 只告警不阻断。
 - Wiki Hub 的 `llmw_wiki_prepare` 复用 `wiki show --json` 的 format 状态并提示非当前版本。
 - `llmw wiki --path=DIR upgrade --json` dry-run 输出 `safe_auto_upgrade`、`safe_upgrade_reasons`
   与 `manual_notices`；桌面 `enter` 与会话内升级流程共用同一判据。

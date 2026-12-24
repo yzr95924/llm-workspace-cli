@@ -26,7 +26,7 @@ FINDINGS = {
     ),
     "broken-link": FindingSpec(
         "error",
-        "wiki/**/*.md 正文 Markdown 链接 / 图片的相对路径不指向现存文件（外部 URL 跳过）",
+        "wiki/ 内容页与 index/log 正文 Markdown 链接 / 图片的相对路径不指向现存文件（仅查 wiki/ 内目标，外部 URL 跳过）",
         "修正链接目标，或补齐被引文件",
     ),
     "invalid-date": FindingSpec(

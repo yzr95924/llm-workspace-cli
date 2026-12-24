@@ -301,7 +301,7 @@ def build_parser() -> argparse.ArgumentParser:
     # 的 flag SSOT 在各自 build_subparsers）----
     pw_lint = wiki_sub.add_parser(
         "lint",
-        help="deterministic 健康检查（含 format 版本 / legacy 现场探测）",
+        help="deterministic 健康检查（含 format 版本检查）",
         parents=[common],
     )
     pw_lint.add_argument(
@@ -337,7 +337,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     pw_upgrade = wiki_sub.add_parser(
         "upgrade",
-        help="升级 wiki 骨架（重渲染 + legacy 路径 + 自检；默认 dry-run）",
+        help="升级 wiki 骨架（重渲染 + 自检；默认 dry-run）",
         parents=[common],
     )
     pw_upgrade.add_argument(

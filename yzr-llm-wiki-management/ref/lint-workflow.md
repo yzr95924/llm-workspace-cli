@@ -4,8 +4,8 @@ lint 不自动修复，只报告，修由用户 / agent 决定；机械检查走
 内容质量不在范围内。
 
 ```bash
-llmw wiki --path=<wiki-root> lint
-llmw wiki --path=<wiki-root> lint --explain=all
+llmw wiki lint
+llmw wiki lint --explain=all
 ```
 
 ## 流程
@@ -23,9 +23,9 @@ llmw wiki --path=<wiki-root> lint --explain=all
    - 引用上游可变事实时按[章节](page-templates.md#写作规则)查漂移点
 4. 报告按 error > warn > info 排列；问用户先修哪些，确认后补读 `wiki/log.md` 近 30 行
    再动手
-5. 修复分支：用户选定的项修完重跑 `llmw wiki --path=<wiki-root> lint`，确认
+5. 修复分支：用户选定的项修完重跑 `llmw wiki lint`，确认
    选定项消失即通过（不要求全 zero）。报告或修复均按 wiki 根 `AGENTS.md` 的写后同步条记
-   `llmw wiki --path=<wiki-root> write log --op=lint --title="<巡检摘要>"`
+   `llmw wiki write log --op=lint --title="<巡检摘要>"`
 6. report-only 分支（用户要求只报告）：报告后直接记 log（无 finding 也记），不修改
    任何内容页 / index / tags
 
