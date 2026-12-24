@@ -14,12 +14,17 @@ llmw wiki lint --explain=all
 2. 遇 `wiki-format-version-stale` / `wiki-format-version-unparsed` 时走
    [章节](upgrade-workflow.md#流程)；
    `wiki-format-version-ahead` 不升级，告知用户更新 llmw
-3. wiki 少于 200 页时补语义巡检，更大 wiki 只在发现线索时处理：
+3. 语义巡检按定向范围深查，不默认全仓通扫：范围取用户指定的主题 / tag、
+   `wiki/log.md` 近期活跃页及其直接关联页、涉及上述主题或页面的 comparison /
+   synthesis 页；小 wiki 可通查。重点查：
    - 同一对象多处描述矛盾且未标 `contested`，按
      [章节](page-templates.md#矛盾处理)处理
    - 正文提到已有概念但缺交叉引用，或对象达到建页阈值仍无独立页，阈值见
      [章节](page-templates.md#生命周期与归档)
-   - 多个 source 页的热门主题还没有 comparison / synthesis，可建议建页
+   - 近义重叠页可建议合并；`wiki/index.md` 摘要与正文脱节；`wiki/tags.md` 标签过碎
+     或近义需收敛
+   - 多个 source 页的热门主题还没有 comparison / synthesis；已有 comparison /
+     synthesis 漏掉同主题新 source 或结论已过期
    - 引用上游可变事实时按[章节](page-templates.md#写作规则)查漂移点
 4. 报告按 error > warn > info 排列；问用户先修哪些，确认后补读 `wiki/log.md` 近 30 行
    再动手
@@ -35,3 +40,5 @@ llmw wiki lint --explain=all
 - warn 级：修或列为待办；不阻断交付
 - info 级：常态提示，不要求清零
 - 进程退出码 1 表示有 finding，不等同于本次巡检失败
+- 内容写入后跑 lint：本次改动不引入 error 级 finding；本次新引入的 warn 顺手修掉或
+  提醒用户；既有 finding 在交付说明列明，不要求本次修完

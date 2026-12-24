@@ -62,6 +62,9 @@ frontmatter 只支持单行 `key: value`、inline 数组 `[a, b]`、`- item` 列
 
 ## 写作规则
 
+- source 页忠实记录单份资料；entity / concept 页承载当前最佳综合理解，其他页
+  优先链接不复述；comparison / synthesis 页用于跨页对比与综合
+- 修订已有页时把新信息融回对应章节并更新过时表述，不在页尾堆补充段落
 - `type: source` 消化 raw 内容，不复制原文；正文给出摘要、关键贡献和与其他页的关系
 - `type: synthesis` 与多源 comparison 逐段溯源：来源可分的断言用脚注 `[^n]` 指向
   source 页；不用 pandoc 行内脚注
@@ -92,7 +95,11 @@ frontmatter 只支持单行 `key: value`、inline 数组 `[a, b]`、`- item` 列
 - 改过正文就跑 `llmw wiki write touch <page>` 更新 `updated`
 - 新建 entity / concept 页：同一对象在 ≥ 2 个 source 页出现，或是某 source 页的中心
   主题；路过提及不建页
-- 追加已有页：source 提到已覆盖对象时，只往参考来源段追加条目，不重写该页
-- 单页超过 lint 的 oversized-page 提示时拆子主题页并交叉链接
-- 内容被完全取代或离开本 wiki 主题时加 `archived: true` 并移出 index；文件保留，
-  页面不物理删除
+- 追加已有页：source 只是路过提及已覆盖对象时，只往参考来源段追加条目；带来实质新
+  性质、新变体或反证时增量修订正文，真矛盾见[章节](#矛盾处理)
+- 单页超过 lint 的 oversized-page 提示时拆子主题页并交叉链接，同时更新原入链与 index
+- 归档前先 `grep` 搜出引用该页的入链：清掉双方 `contradictions` 标注，核对强依赖
+  该页的 comparison / synthesis 是否需修订；内容被完全取代或离开本 wiki 主题时加
+  `archived: true` 并移出 index，文件保留不物理删除
+- 合并前同样核对入链，把内容与入链迁到保留页；旧页归档并在正文首行注明“已合并至
+  [标题](路径)”

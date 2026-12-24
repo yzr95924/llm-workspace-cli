@@ -6,15 +6,18 @@
 
 1. 读 wiki 根 `AGENTS.md` 与 `wiki/index.md`；用问题关键词检索 `discussions/` 的文件名
    与正文，只读直接相关草稿；候选页不足或证据不够时对 `wiki/` 做全域关键词搜索
-2. 按 index、页面标题、`tags` 和 inbound 链接定位候选页；只读直接相关页面（3-10 页
+2. 按 index、页面标题、`tags` 和入链定位候选页；只读直接相关页面（3-10 页
    为常见范围，候选不足时不硬凑、候选过多时分批读）。raw 默认不读，只有 source 摘要
    与 raw 疑似矛盾时回查；log 只帮判断近期动作，不当证据
 3. 作答时综合内容，不拼接页面原文：
    - 每条事实带 `（来源：<page path>）`；引用 discussions 草稿另标
      `（讨论稿，未整理）`并给具体路径
    - `contested` 页或证据冲突时两说并列、各带来源
-   - 冲突双方都未标 `contested` 时，在答案外提醒用户补标注，本轮不代标；处理方式见
-     [章节](page-templates.md#矛盾处理)
+   - 本轮已读页面里发现明显维护隐患时，在答案外附 1-3 行提醒且不代改：如冲突双方
+     未标 `contested`（提醒补标注，处理见[章节](page-templates.md#矛盾处理)）、
+     近义重叠页、已有 comparison / synthesis 漏掉同主题新 source、`wiki/index.md`
+     摘要与正文脱节
+   - 上述提醒只基于本轮已读页面，不额外全仓扫描；没发现不提
    - discussions 与 wiki 冲突不按草稿新旧覆盖，交用户裁定；raw 与 wiki 摘要矛盾时
      以 raw 为准并在交付说明提醒用户修正摘要
    - 引 raw、外部仓或网络事实时的锚点写法见[章节](page-templates.md#写作规则)
@@ -35,9 +38,21 @@
    comparison 手动补 `compared:`；synthesis 手动补 `threads:` 与 `sources:`。
    依赖 discussions、新 raw 或外部仓新事实的结论先转正式 source 页再归档；
    归档页只引用 wiki 内页
-7. 同步收尾（所有正文编辑完成后统一执行）：
-   - 改过正文的每页跑 `llmw wiki write touch <page>`
-   - 新建页跑 `llmw wiki write index add <page>`
-   - 记 `llmw wiki write log --op=query --title="<title>"`
-8. 跑 `llmw wiki lint --severity=error`：本次改动不引入
-   error 级 finding（既有 finding 列入交付说明）
+
+## 交互补充与修订
+
+- 尚无定论的讨论留在 `discussions/`，不写入 `wiki/`
+- 新外部事实（含代码发现、网页调研）：先有 `raw/` 原始资料并建 source 页，再链到对应页
+- 基于既有 wiki 的整理或推导：直接修订对应页，用脚注或链接溯源既有页
+- 用户个人的经验 / 判断：可融入对应页，标注性质与日期，与有 raw 支撑的事实分开
+- 修订已有页时按[章节](page-templates.md#写作规则)写入，同步更新过时的 `description`
+- 改完按[章节](#收尾)执行
+
+## 收尾
+
+所有正文编辑完成后统一执行：
+
+- 改过正文的每页跑 `llmw wiki write touch <page>`
+- 新建页或 `title` / `description` 有变的页跑 `llmw wiki write index add <page>`
+- 记 `llmw wiki write log --op=query --title="<title>"`
+- 跑 `llmw wiki lint`，本次改动的 finding 按[章节](lint-workflow.md#完成口径)处理

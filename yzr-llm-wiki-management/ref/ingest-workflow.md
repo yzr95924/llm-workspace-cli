@@ -82,9 +82,18 @@ source 页，跨主题才拆。
    3 份及以上用 `llmw wiki write log --op=ingest --bulk --topic="<主题>" --count=<N>` 只记
    一条。external 目录源不传 `--raw`（该 flag 只接受文件）
 
+## 重摄取
+
+已有 raw 被用户更新，或用户给出新版文件时：
+
+1. 定位引用该 raw 的 source 页，先读旧页
+2. 同路径更新：原地增量更新对应章节，保留仍成立的内容与既有交叉链接
+3. 新版独立文件：并存时标出版本演进；新替旧时归档旧页并建新 source 页
+4. 仅当核心结论、数字或适用条件变化时，用 `grep` 找引用该页的下游内容页，同步修订
+   或按[章节](page-templates.md#矛盾处理)处理
+
 ## 验证
 
 1. 重跑 `llmw wiki ingest-diff --json`：本次范围内、该命令
    可发现的文件不再待处理。顺延项与非文本素材的处理结果在交付说明列明
-2. 跑 `llmw wiki lint --severity=error`：本次新建 / 编辑的页面
-   不引入 error 级 finding（既有 finding 不要求本次修完，在交付说明列明）
+2. 跑 `llmw wiki lint`，本次改动的 finding 按[章节](lint-workflow.md#完成口径)处理
