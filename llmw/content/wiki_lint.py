@@ -9,9 +9,8 @@ import json
 import re
 import subprocess
 import sys
-from datetime import date
 from pathlib import Path
-from typing import Callable, Dict, List, Optional, Set, Tuple
+from typing import Dict, List, Optional, Set
 
 from llmw.content._check_common import (
     SEMVER_RE,
@@ -459,7 +458,6 @@ def check_frontmatter(wiki_root: Path) -> List[str]:
             # tags 若取则必须是 list（否则 tag taxonomy 静默跳过该页解析）
             if "tags" in fm and not isinstance(fm["tags"], list):
                 findings.append(f"invalid-tags: {rel} tags 应为 list，当前类型不符")
-            # 日期字段格式（无效值会让 stale / reviewed-stale 静默跳过）
             for field in ("created", "updated"):
                 val = fm.get(field)
                 if isinstance(val, str) and val.strip() and parse_date_or_datetime(val) is None:
@@ -719,9 +717,6 @@ def check_log_format(wiki_root: Path) -> List[str]:
     return findings
 
 
-STALE_SUMMARY_DAYS = 90
-
-
 def check_log_truncation(wiki_root: Path) -> List[str]:
     """log.md 条目数超滚动窗口上限即建议截断（完整历史靠 git）；只报告，截断由 agent 做。
 
@@ -740,31 +735,6 @@ def check_log_truncation(wiki_root: Path) -> List[str]:
             f"滚动窗口上限；建议截断保最近 {LOG_RETENTION_LIMIT} 条"
             f"（完整历史查 git log -p -- wiki/log.md）"
         )
-    return findings
-
-
-def check_stale_summaries(wiki_root: Path, threshold_days: int = STALE_SUMMARY_DAYS) -> List[str]:
-    """未归档 source 页 `updated` 距今超阈值。"""
-    findings = []  # type: List[str]
-    sources_dir = wiki_root / "wiki" / "sources"
-    if not sources_dir.is_dir():
-        return findings
-    today = date.today()
-    for p in sources_dir.glob("*.md"):
-        text = p.read_text(encoding="utf-8", errors="replace")
-        fm = parse_frontmatter_simple(text)
-        if str(fm.get("archived", "")).strip() == "true":
-            continue
-        updated = fm.get("updated")
-        upd_date = parse_date_or_datetime(updated)
-        if upd_date is None:
-            continue
-        age = (today - upd_date).days
-        if age > threshold_days:
-            rel = p.relative_to(wiki_root).as_posix()
-            findings.append(
-                f"stale-summary: {rel} type=source updated={updated} ({age} 天前，超过 {threshold_days} 天阈值)"
-            )
     return findings
 
 
@@ -929,9 +899,9 @@ def check_page_size(wiki_root, threshold=PAGE_SIZE_THRESHOLD):
 
 
 def check_quality_signals(wiki_root):
-    """可信度 / 认知质量信号：reviewed / contested / contradictions + index ✓✗ 标识漂移。
+    """认知质量信号：contested / contradictions
 
-    字段全部可选（省略 = 不评）；只拎作者已写 / 已渲染的信号，finding 含义见 --explain。
+    字段全部可选（省略 = 不评）；只拎作者已写的信号，finding 含义见 --explain
     """
     findings = []  # type: List[str]
     pages = find_md_files(wiki_root)
@@ -946,32 +916,6 @@ def check_quality_signals(wiki_root):
         text = p.read_text(encoding="utf-8", errors="replace")
         fm = parse_frontmatter_simple(text)
         rel = p.relative_to(wiki_root).as_posix()
-
-        reviewed_raw = _raw_field_value(text, "reviewed")
-        reviewed_at_raw = fm.get("reviewed_at")
-        is_reviewed = reviewed_raw == "true"
-        has_reviewed_at = reviewed_at_raw is not None and str(reviewed_at_raw).strip() != ""
-
-        if reviewed_raw is not None and not is_reviewed:
-            findings.append(f"invalid-reviewed-value: {rel} reviewed='{reviewed_raw}' 非法；应为严格 true 或省略")
-
-        if is_reviewed and not has_reviewed_at:
-            findings.append(f"reviewed-at-missing: {rel} reviewed=true 但缺 reviewed_at")
-        if has_reviewed_at and not is_reviewed:
-            findings.append(f"reviewed-at-orphan: {rel} reviewed_at='{reviewed_at_raw}' 但缺 reviewed=true")
-
-        if is_reviewed and has_reviewed_at:
-            # 按日期比较（reviewed_at 精度只到日；同日"改正文→复审"是合法终态）
-            upd_d = parse_date_or_datetime(str(fm.get("updated") or "").strip())
-            rev_d = parse_date_or_datetime(str(reviewed_at_raw).strip())
-            if upd_d and rev_d and upd_d > rev_d:
-                findings.append(
-                    f"reviewed-stale: {rel} reviewed=true reviewed_at={reviewed_at_raw} "
-                    f"但 updated={fm.get('updated')} — LLM 修改后未清 reviewed，建议重新审核"
-                )
-
-        if not is_reviewed:
-            findings.append(f"pending-review: {rel} 未审核 — 待人工复审后置 reviewed: true")
 
         if str(fm.get("contested", "")).strip().strip("\"'").lower() == "true":
             findings.append(f"contested-page: {rel} contested=true — 含未解决矛盾主张，需裁定后移除该标记")
@@ -1007,18 +951,14 @@ def check_quality_signals(wiki_root):
                     f"但 {tgt} 的 contradictions 未反向标注 {src}（要求双向标注）"
                 )
 
-    findings.extend(_check_index_review_badges(wiki_root))
-
     return findings
 
 
-# index.md 条目：`- [title](path)` + 可选 description / ✓✗ 标识
+# index.md 条目：`- [title](path)` + 可选 description
 _INDEX_ENTRY_RE = re.compile(
     r"^\s*-\s*\[[^\]]+\]\(([^)]+)\)(.*)$",
     re.MULTILINE,
 )
-# `✓ reviewed YYYY-MM-DD` 或 `✗ pending review`
-_REVIEWED_BADGE_RE = re.compile(r"✓\s+reviewed\s+(\d{4}-\d{2}-\d{2})\b|✗\s+pending\s+review\b")
 
 
 def _iter_index_targets(wiki_root: Path, index_path: Path, index_text: str):
@@ -1033,72 +973,6 @@ def _iter_index_targets(wiki_root: Path, index_path: Path, index_text: str):
         except ValueError:
             continue
         yield m, target
-
-
-def _raw_field_value(text: str, key: str):
-    """取 frontmatter key 的原始字面值（不剥引号）；None = key 不存在，"" = 存在但空。
-
-    不能用 parse_frontmatter_simple——它剥引号，而 reviewed 语义要求严格 `true` 字面量
-    （`"true"` / `'true'` / yes 都要能被区分出来）。
-    """
-    fm_match = re.match(r"^---\n(.*?)\n---", text, re.DOTALL)
-    if not fm_match:
-        return None
-    for line in fm_match.group(1).splitlines():
-        m = re.match(r"^" + re.escape(key) + r":\s*(.*)$", line)
-        if m:
-            return m.group(1).strip()
-    return None
-
-
-def _check_index_review_badges(wiki_root):
-    """index.md ✓/✗ 标识与被链页 reviewed 状态一致性（缺 / 日期错 / 多余均报）。"""
-    findings = []  # type: List[str]
-    index_path = wiki_root / "wiki" / "index.md"
-    if not index_path.is_file():
-        return findings
-    text = index_path.read_text(encoding="utf-8", errors="replace")
-    for m, target in _iter_index_targets(wiki_root, index_path, text):
-        rest = m.group(2)
-        if not target.is_file():
-            continue
-        target_text = target.read_text(encoding="utf-8", errors="replace")
-        reviewed = _raw_field_value(target_text, "reviewed")
-        target_fm = parse_frontmatter_simple(target_text)
-        reviewed_at = target_fm.get("reviewed_at")
-        is_reviewed = reviewed == "true"
-        reviewed_at_s = str(reviewed_at).strip() if reviewed_at is not None else ""
-        badge_match = _REVIEWED_BADGE_RE.search(rest)
-        title_match = re.match(r"\s*-\s*\[([^\]]+)\]", m.group(0))
-        title = title_match.group(1) if title_match else m.group(1).strip()
-
-        if is_reviewed and reviewed_at_s:
-            if badge_match is None:
-                findings.append(
-                    f"index-review-badge-drift: wiki/index.md 条目 '{title}' 缺标识 — "
-                    f"被链页 reviewed=true reviewed_at={reviewed_at_s}"
-                )
-            else:
-                if "✓" in badge_match.group(0):
-                    actual_date_match = re.search(r"(\d{4}-\d{2}-\d{2})", badge_match.group(0))
-                    actual_date = actual_date_match.group(1) if actual_date_match else None
-                    if actual_date != reviewed_at_s:
-                        findings.append(
-                            f"index-review-badge-drift: wiki/index.md 条目 '{title}' "
-                            f"标识为 '{badge_match.group(0)}' 但被链页 reviewed=true reviewed_at={reviewed_at_s} — 日期错"
-                        )
-                else:
-                    findings.append(
-                        f"index-review-badge-drift: wiki/index.md 条目 '{title}' 标识为 '{badge_match.group(0)}' "
-                        f"但被链页 reviewed=true reviewed_at={reviewed_at_s} — 标识类型错"
-                    )
-        else:
-            if badge_match and "✓" in badge_match.group(0):
-                findings.append(
-                    f"index-review-badge-drift: wiki/index.md 条目 '{title}' "
-                    f"标识为 '{badge_match.group(0)}' 但被链页未 reviewed — 多余标识"
-                )
-    return findings
 
 
 def check_related_links(wiki_root: Path) -> List[str]:
@@ -1191,8 +1065,7 @@ def check_index_entry_drift(wiki_root: Path) -> List[str]:
         expected_desc = str(target_fm.get("description", "")).strip()
         title_match = re.match(r"\s*-\s*\[([^\]]+)\]", m.group(0))
         actual_title = title_match.group(1).strip() if title_match else ""
-        # description 在 ` — ` 后（不含 reviewed badge）
-        desc_part = rest.split(" ✓ ")[0].split(" ✗ ")[0].strip()
+        desc_part = rest.strip()
         if desc_part.startswith("— ") or desc_part.startswith("—"):
             actual_desc = desc_part.lstrip("—").strip()
         else:
@@ -1240,8 +1113,6 @@ def severity_of(finding: str) -> str:
     return _severity_of(finding)
 
 
-# ===== --check-version：纯探测（不写盘）；plan 的消费方 = upgrade-workflow.md =====
-
 # 当前配置表格式版本行（容忍用户编辑变体，如多余空格 / 备注尾部；semver 单独抓取）
 FORMAT_ROW_RE = re.compile(r"^\s*\|\s*Wiki Format 版本\s*\|\s*([^|]+?)\s*\|")
 
@@ -1271,21 +1142,21 @@ def parse_format_version(wiki_root: Path) -> Optional[str]:
 
 
 def check_format_version(wiki_root: Path) -> List[str]:
-    """常规 lint 里报 wiki 版本新旧（只产 warn；升级 plan 由 --check-version --apply 落）。"""
+    """常规 lint 里报 wiki 版本新旧（只产 warn）"""
     findings = []  # type: List[str]
     current = parse_format_version(wiki_root)
     if current is None:
         findings.append(
             "wiki-format-version-unparsed: AGENTS.md 末尾当前配置表的 `Wiki Format 版本` 行无法解析"
             "（缺 AGENTS.md 或表格格式破坏）——"
-            "跑 `llmw wiki lint --check-version` 诊断"
+            "跑 `llmw wiki upgrade` 查看重渲染 diff"
         )
         return findings
     cmp = _compare_semver(current, CURRENT_WIKI_FORMAT)
     if cmp == "older":
         findings.append(
             f"wiki-format-version-stale: AGENTS.md 末尾当前配置表 format {current} 落后 llmw 支持版本 {CURRENT_WIKI_FORMAT}——"
-            "跑 `llmw wiki lint --check-version --apply` 走升级流程"
+            "跑 `llmw wiki upgrade` 走升级流程"
         )
     elif cmp == "newer":
         findings.append(
@@ -1296,292 +1167,11 @@ def check_format_version(wiki_root: Path) -> List[str]:
     return findings
 
 
-def _run_fixtures_check(wiki_root: Path) -> Dict[str, object]:
-    """直调 wiki_fixtures.run_checks；异常返 error 状态（fail-closed，不伪装健康）。"""
-    try:
-        from llmw.content.wiki_fixtures import run_checks
-
-        return run_checks(wiki_root, CURRENT_WIKI_FORMAT)
-    except Exception as e:  # noqa: BLE001
-        return {
-            "checks": [
-                {
-                    "id": "wiki-lint-internal-error",
-                    "file": "(internal)",
-                    "severity": "error",
-                    "passed": False,
-                    "expected": "fixtures check 可执行",
-                    "actual": f"fixtures check exec failed: {e}",
-                    "rule_ref": "llmw wiki check-fixtures（CLI 自检）",
-                }
-            ],
-            "summary": {"error": 1, "warn": 0, "pass": 0, "skip": 0},
-            "error": str(e),
-        }
-
-
-# fixtures-check 失败项 → (type, to_action) 表；新增 check 加一行即可，骨架类后缀自动命中
-_FIXTURES_ACTION_TABLE: Dict[str, Tuple[str, Callable[[Dict[str, object]], str]]] = {
-    "gitignore-external-track-toml": (
-        "fixtures-fix-gitignore",
-        lambda b: (
-            "Edit .gitignore：把旧 `!raw/external/**/.symlink-anchor.json` 行替换为"
-            " `!raw/external/.symlink-anchor.toml`；保留 `raw/external/*` 排除行不动；"
-            "保留其它规则不动"
-        ),
-    ),
-    "agents-version-is-current": (
-        "fixtures-fix-agents-version",
-        lambda b: (
-            f"跑 `llmw wiki upgrade --apply`：CLI 全量重渲染 AGENTS.md，版本行随渲染落地"
-            f"（`{b['actual']}` → `{b['expected']}`）。**不要**手改 AGENTS.md——byte-owned 禁改，"
-            "手改过不了 agents-md-template-sync 的整文件字节比对；若因版本行 diff 进"
-            " blocked_drift，确认无本地定制后加 `--yes` 重跑"
-        ),
-    ),
-    "agents-md-template-sync": (
-        "fixtures-fix-agents-md-resync",
-        lambda b: (
-            "跑 `llmw wiki upgrade --apply`：CLI 全量重渲染 AGENTS.md（byte-owned，"
-            "当前配置表按 wiki metadata 与升级目标 format 重渲染）。若本地定制 diff 进 blocked_drift："
-            "逐条列给用户裁定——搬 MEMORY/（由 yzr-memory-management skill 收纳）或丢弃，裁定完加 `--yes` 重跑"
-        ),
-    ),
-    "symlink-anchor-toml-schema": (
-        "fixtures-fix-anchor-schema",
-        lambda b: (
-            "raw/external/.symlink-anchor.toml 损坏：CLI add 拒绝覆盖损坏文件"
-            "（保护手工修复现场）——备份后删除，或手工改对 TOML，再用"
-            " `llmw wiki external add <target> --name=<n>` 重建 entries。"
-            "字段语义见 external-repo.md#接入；schema 归 CLI 持有"
-            "（`llmw wiki external` 子命令）"
-        ),
-    ),
-    "symlink-anchor-toml-symlink-matches": (
-        "fixtures-fix-anchor-symlink-matches",
-        lambda b: (
-            "anchor 有 entry 但 symlink 缺 → `llmw wiki external rebuild`；"
-            "symlink 有但 anchor 无 entry → 确认 target 后只删该 symlink，再用 `external add` 注册；不手写 anchor"
-        ),
-    ),
-    "scripts-md-no-frontmatter": (
-        "fixtures-fix-strip-frontmatter",
-        lambda b: f"Edit {b['file']}：删除首部 `---...---` YAML frontmatter 块，保留正文",
-    ),
-    "tags-md-no-frontmatter": (
-        "fixtures-fix-strip-frontmatter",
-        lambda b: f"Edit {b['file']}：删除首部 `---...---` YAML frontmatter 块，保留正文",
-    ),
-    "log-md-format-strict": (
-        "fixtures-fix-log-format",
-        lambda b: (
-            f"Edit {b['file']} 不合规行：每行匹配 `^## [YYYY-MM-DD HH:MM] (ingest|query|lint|setup) | .+$`（HH:MM 可选；老 wikis date-only 仍合法，宽容解析）；"
-            "升级期不变更 history（仅当行确属违规，才 Edit 修复格式；保留日期 + 类型 + 简介）"
-        ),
-    ),
-    "index-md-categories-stable": (
-        "fixtures-fix-index-categories",
-        lambda b: (
-            f"补齐 {b['file']} 缺类别：{len(TYPE_TO_SECTION)} 标题齐全（见 fixture 头部模板）"
-            f"（{' / '.join(TYPE_TO_SECTION.values())}），顺序可调"
-        ),
-    ),
-}
-
-_FIXTURES_SKELETON_SUFFIXES = ("-skeleton", "-frontmatter-complete", "-init-rules-complete")
-
-_FIXTURES_SKELETON_SPEC: Tuple[str, Callable[[Dict[str, object]], str]] = (
-    "fixtures-fix-skeleton",
-    lambda b: (
-        f"Edit {b['file']}：按本条 `expected`（缺失骨架信号清单）单 Edit 补齐——"
-        "frontmatter 键 / H1 / 说明块 / 段标题 / .gitignore 段"
-        "（.gitignore 段可跑 `llmw wiki upgrade --apply` 由 CLI 重渲染）；"
-        "成长型内容（index 类别下条目 / log 历史 / tag bullet）"
-        "**不动**——只补结构骨架"
-    ),
-)
-
-_FIXTURES_UNKNOWN_SPEC: Tuple[str, Callable[[Dict[str, object]], str]] = (
-    "fixtures-fix-unknown",
-    lambda b: f"按 rule_ref ({b['rule_ref']}) 与 {b['check_id']} 描述自行处理",
-)
-
-
-def _build_fixtures_action(fc: Dict[str, object]) -> Dict[str, object]:
-    """单条失败 fixtures-check → fixtures_actions[] 条目（base 字段 + 表驱动 to_action）。"""
-    cid = str(fc["id"])
-    base: Dict[str, object] = {
-        "check_id": cid,
-        "file": fc["file"],
-        "severity": fc.get("severity", "error"),
-        "rule_ref": fc.get("rule_ref", ""),
-        "expected": fc.get("expected", ""),
-        "actual": fc.get("actual", ""),
-    }
-    spec = _FIXTURES_ACTION_TABLE.get(cid)
-    if spec is None:
-        spec = _FIXTURES_SKELETON_SPEC if cid.endswith(_FIXTURES_SKELETON_SUFFIXES) else _FIXTURES_UNKNOWN_SPEC
-    action_type, to_action_fn = spec
-    return {**base, "type": action_type, "to_action": to_action_fn(base)}
-
-
-def build_upgrade_plan(
-    current_format: Optional[str],
-    fixtures_check: Dict[str, object],
-) -> Dict[str, object]:
-    """fixtures 不合规发现 → agent 可执行 plan（fixtures_actions[]）。
-
-    每个 action 含 file / type / rule_ref / to_action；消费流程见 ref/upgrade-workflow.md。
-    """
-    today = date.today().isoformat()
-    fixtures_actions = []  # type: List[Dict[str, object]]
-
-    # base 字段含 expected/actual，让 agent 一眼看清"该改成什么"
-    if not fixtures_check.get("skipped"):
-        for fc in fixtures_check.get("checks", []) or []:  # type: ignore
-            if fc.get("passed") is not False:  # type: ignore
-                continue
-            fixtures_actions.append(_build_fixtures_action(fc))  # type: ignore
-
-    plan = {
-        "generated_at": today,
-        "from_version": current_format,
-        "to_version": CURRENT_WIKI_FORMAT,
-        "skill_doc": "SKILL.md（yzr-llm-wiki-management skill 根）",
-        "format_doc": "ref/lint-workflow.md（yzr-llm-wiki-management skill，lint 流程与 --explain 入口）",
-        "rule_doc": "ref/upgrade-workflow.md（yzr-llm-wiki-management skill）",
-        "fixtures_actions": fixtures_actions,
-        "agent_rules": [
-            "AGENTS.md 是 byte-owned 禁手改：版本行与骨架均由 `llmw wiki upgrade --apply` 重渲染落地",
-            "不写 log 条目（升级是脚本运行，不是 wiki 操作事件）",
-            "不调 ingest / query——保持职责单一（lint --check-version 是升级的正路）",
-            "fixtures_actions[] 逐项修约定文件（如 .gitignore / anchor TOML）；fixtures 修复是后续内容页编辑的前置",
-            "fixtures-fix-anchor-schema / -anchor-symlink-matches 各 to_action 自含修 schema / ln / 补 entry 的具体指令",
-            "fixtures-fix-strip-frontmatter 仅删首部 frontmatter 块，保留全文正文一字不动",
-            "fixtures-fix-skeleton：按 expected（缺失骨架信号清单）补 frontmatter 键 / H1 / 说明块 / 段标题 / .gitignore 段，单 Edit 可落；成长型内容（index 类别 / log 历史 / tag bullet）不动",
-            "fixtures-fix-agents-md-resync / -agents-version：跑 `llmw wiki upgrade --apply`（CLI 重渲染 byte-owned）；本地定制先按 blocked_drift 与用户裁定搬 MEMORY/ 或丢弃",
-            "fixtures 改造配合 upgrade-workflow.md#语义合并——结构性合规由 fixtures-fix-* 完成，跨条目语义合并由 LLM 按该节判断",
-        ],
-    }  # type: Dict[str, object]
-    return plan
-
-
-def cmd_check_version(wiki_root: Path, apply: bool, json_mode: bool) -> int:
-    """--check-version 主入口：版本 + fixtures check。
-
-    默认只打印报告；--apply 把 upgrade plan 输出到 stdout（不落盘）。
-    """
-    current_format = parse_format_version(wiki_root)
-    comparison = _compare_semver(current_format, CURRENT_WIKI_FORMAT)
-    needs_upgrade = comparison == "older"
-
-    fixtures_check = _run_fixtures_check(wiki_root)
-    if not fixtures_check.get("skipped"):
-        # fixtures 不合规（error/warn）也算"待升级"
-        f_sum = fixtures_check.get("summary", {})  # type: ignore
-        if f_sum.get("error", 0) > 0 or f_sum.get("warn", 0) > 0:  # type: ignore
-            needs_upgrade = True
-
-    report = {
-        "current_format": current_format,
-        "skill_format": CURRENT_WIKI_FORMAT,
-        "comparison": comparison,
-        "needs_upgrade": needs_upgrade,
-        "fixtures_check": fixtures_check,
-    }
-
-    if json_mode:
-        if apply:
-            plan = build_upgrade_plan(current_format, fixtures_check)
-            report["upgrade_plan"] = plan
-        print(json.dumps(report, indent=2, ensure_ascii=False))
-        return 0
-
-    print("=== Wiki Format 版本检查 ===")
-    print(f"  current_format : {current_format or '(解析失败)'}")
-    print(f"  skill_format   : {CURRENT_WIKI_FORMAT}")
-    print(f"  comparison   : {comparison}")
-    print(f"  needs_upgrade: {needs_upgrade}")
-    print()
-
-    if comparison == "newer":
-        print(f"[WARN] wiki 用比 llmw 支持版本更新的 format（{current_format} > {CURRENT_WIKI_FORMAT}）")
-        print("       请更新 llmw 安装；本子命令不会修改 wiki")
-        print()
-        _print_fixtures_check(fixtures_check, indent="")
-        return 0
-
-    if current_format is None:
-        print("[WARN] 无法解析 <wiki-root>/AGENTS.md 末尾当前配置表的 `Wiki Format 版本`")
-        print("       请确认该行存在且格式为: | Wiki Format 版本 | 0.x.y |")
-        print("       解析失败不影响 fixtures check（下方继续输出）")
-        print()
-
-    fixtures_skipped = bool(fixtures_check.get("skipped"))
-    fixtures_empty = fixtures_skipped or not any(
-        c.get("passed") is False
-        for c in fixtures_check.get("checks", [])  # type: ignore
-    )
-    if fixtures_empty:
-        print("No fixtures issues found. ✓")
-        return 0
-
-    _print_fixtures_check(fixtures_check, indent="")
-
-    if apply:
-        plan = build_upgrade_plan(current_format, fixtures_check)
-        print("\n[PLAN] upgrade plan 已生成（stdout JSON 输出，agent 直接消费，不落盘）")
-        print(f"       fixtures_actions: {len(plan['fixtures_actions'])}")
-        print("       agent 按 plan.fixtures_actions[] 走 Edit/Write 修复（规则见 plan.rule_doc）")
-        print("--- upgrade-plan JSON begin ---")
-        print(json.dumps(plan, indent=2, ensure_ascii=False))
-        print("--- upgrade-plan JSON end ---")
-    else:
-        print()
-        print("[HINT] 加 --apply 输出 upgrade plan（stdout JSON）供 agent 走 Edit/Write 修复（默认 dry-run）")
-        print("       加 --json  输出机器可读 JSON")
-
-    return 0
-
-
-def _print_fixtures_check(fixtures_check: Dict[str, object], indent: str = "") -> None:
-    """人读打印 fixtures-check 段（跑挂时一行 skip）。"""
-    if fixtures_check.get("skipped"):
-        print(f"{indent}[FIXTURES] skipped: {fixtures_check.get('reason', '(unknown)')}")
-        return
-    checks = fixtures_check.get("checks", [])  # type: ignore
-    summary = fixtures_check.get("summary", {})  # type: ignore
-    print(
-        f"{indent}[FIXTURES] error={summary.get('error', 0)} "  # type: ignore
-        f"warn={summary.get('warn', 0)} "  # type: ignore
-        f"pass={summary.get('pass', 0)} "  # type: ignore
-        f"skip={summary.get('skip', 0)}"  # type: ignore
-    )
-    failed = [c for c in checks if c.get("passed") is False]  # type: ignore
-    if not failed:
-        return
-    print(f"{indent}  - failed:")
-    for c in failed:
-        sev = str(c.get("severity", "")).upper()  # type: ignore
-        cid = c.get("id", "")  # type: ignore
-        fpath = c.get("file", "")  # type: ignore
-        rr = c.get("rule_ref", "")  # type: ignore
-        print(f"{indent}      [{sev}] {cid} ({fpath})")
-        if c.get("expected"):  # type: ignore
-            print(f"{indent}          期望: {c['expected']}")  # type: ignore
-        if c.get("actual"):  # type: ignore
-            print(f"{indent}          实际: {c['actual']}")  # type: ignore
-        if rr:
-            print(f"{indent}          rule: {rr}")
-
-
 def run(
     wiki_root: Path,
     *,
     severity: str = "all",
     no_git: bool = False,
-    check_version: bool = False,
-    apply: bool = False,
     json_mode: bool = False,
 ) -> int:
     """lint 业务入口（flag SSOT 在 llmw.cli argparse 树）。
@@ -1594,10 +1184,6 @@ def run(
         return 2
 
     effective_use_git = not no_git
-
-    # --check-version 是互斥模式：只跑版本扫描
-    if check_version:
-        return cmd_check_version(wiki_root, apply=apply, json_mode=json_mode)
 
     all_findings = []  # type: List[str]
     info_notes = []  # type: List[str]  # 说明性输出，不受 --severity 过滤
@@ -1614,7 +1200,6 @@ def run(
     all_findings.extend(check_index_section_placement(wiki_root))
     all_findings.extend(check_log_format(wiki_root))
     all_findings.extend(check_log_truncation(wiki_root))
-    all_findings.extend(check_stale_summaries(wiki_root))
     all_findings.extend(check_filename_kebab(wiki_root))
     all_findings.extend(check_duplicate_titles(wiki_root))
     all_findings.extend(check_tag_taxonomy(wiki_root))
@@ -1622,16 +1207,6 @@ def run(
     all_findings.extend(check_page_size(wiki_root))
     all_findings.extend(check_quality_signals(wiki_root))
     all_findings.extend(check_related_links(wiki_root))
-
-    # fixtures 检查纳入常规 lint（防 AGENTS 手改 / 骨架漂移在普通 lint 不可见）
-    fixtures_check = _run_fixtures_check(wiki_root)
-    for fc in fixtures_check.get("checks", []):  # type: ignore
-        if fc.get("passed") is False:  # type: ignore
-            sev = fc.get("severity", "error")  # type: ignore
-            cid = fc.get("id", "unknown")  # type: ignore
-            fpath = fc.get("file", "")  # type: ignore
-            actual = fc.get("actual", "")  # type: ignore
-            all_findings.append(f"{cid}: {fpath} {actual}（severity={sev}）")
 
     # 归档页仍在 index 检查（find_md_files 排除了归档页，index 条目仍在）
     all_findings.extend(check_archived_in_index(wiki_root))

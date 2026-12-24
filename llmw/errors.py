@@ -99,13 +99,6 @@ class WorkspaceMetadataCorrupt(LlmwError):
     user_message = "workspace.toml 损坏或不完整"
 
 
-class LegacyTableCorrupt(LlmwError):
-    """包内 legacy_paths.toml 损坏——升级不能静默跳过迁移。"""
-
-    exit_code = 2
-    user_message = "legacy_paths.toml 损坏"
-
-
 class WikiFormatMismatch(LlmwError):
     """wiki format 与当前 CLI 不一致（落后 / 领先 / 无法解析）——内容操作命令拒绝执行。"""
 

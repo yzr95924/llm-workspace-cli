@@ -11,10 +11,8 @@
    与 raw 疑似矛盾时回查；log 只帮判断近期动作，不当证据
 3. 作答时综合内容，不拼接页面原文：
    - 每条事实带 `（来源：<page path>）`；引用 discussions 草稿另标
-     `（讨论稿，未整理）`并给具体路径；引用未审核页时标注未经人工复审
-   - `contested` 页或证据冲突时两说并列、各带来源，不用 `reviewed` 身份单方裁定；
-     已审核与未审核冲突时，已审核侧标注优先参考、待人工复审裁定；两说一致时以已
-     审核页为主
+     `（讨论稿，未整理）`并给具体路径
+   - `contested` 页或证据冲突时两说并列、各带来源
    - 冲突双方都未标 `contested` 时，在答案外提醒用户补标注，本轮不代标；处理方式见
      [章节](page-templates.md#矛盾处理)
    - discussions 与 wiki 冲突不按草稿新旧覆盖，交用户裁定；raw 与 wiki 摘要矛盾时
@@ -39,8 +37,7 @@
    归档页只引用 wiki 内页
 7. 同步收尾（所有正文编辑完成后统一执行）：
    - 改过正文的每页跑 `llmw wiki --path=<wiki-root> write touch <page>`
-   - 新建页跑 `llmw wiki --path=<wiki-root> write index add <page>`；改过既有
-     reviewed 页正文后也重新 `index add` 刷新徽标
+   - 新建页跑 `llmw wiki --path=<wiki-root> write index add <page>`
    - 记 `llmw wiki --path=<wiki-root> write log --op=query --title="<title>"`
 8. 跑 `llmw wiki --path=<wiki-root> lint --severity=error`：本次改动不引入
    error 级 finding（既有 finding 列入交付说明）

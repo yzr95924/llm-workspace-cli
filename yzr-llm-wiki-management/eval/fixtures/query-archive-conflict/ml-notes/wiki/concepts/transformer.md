@@ -4,8 +4,6 @@ description: "基于自注意力的序列建模架构"
 type: concept
 tags: [model, architecture]
 created: 2026-10-24 21:54
-reviewed: true
-reviewed_at: 2026-10-25
 updated: 2026-10-24 21:54
 ---
 

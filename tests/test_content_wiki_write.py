@@ -444,8 +444,8 @@ class TouchTests(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory()
         self.root = _make_wiki(self._tmp.name)
         (self.root / "wiki" / "concepts" / "beta.md").write_text(
-            '---\ntitle: "Beta Concept"\nreviewed: true\nreviewed_at: 2026-06-28 14:30\n'
-            "type: concept\ntags: [llm]\ncreated: 2026-06-28 14:30\nupdated: 2026-06-28 14:30\n"
+            '---\ntitle: "Beta Concept"\ntype: concept\ntags: [llm]\n'
+            "created: 2026-06-28 14:30\nupdated: 2026-06-28 14:30\n"
             "---\n\n# Beta Concept\n\n正文保持不动。\n",
             encoding="utf-8",
         )
@@ -453,25 +453,13 @@ class TouchTests(unittest.TestCase):
     def tearDown(self):
         self._tmp.cleanup()
 
-    def test_touch_clears_reviewed(self):
+    def test_touch_updates_updated(self):
         r = _run(self.root, "touch", "wiki/concepts/beta.md")
         self.assertEqual(r.returncode, 0, r.stderr)
         text = (self.root / "wiki" / "concepts" / "beta.md").read_text(encoding="utf-8")
-        self.assertNotIn("reviewed", text)
         self.assertIn("updated: {}".format(datetime.now().strftime("%Y-%m-%d")), text)
         self.assertIn("正文保持不动。", text)
         self.assertIn("created: 2026-06-28 14:30", text)
-
-    def test_touch_no_reviewed_only_updates(self):
-        (self.root / "wiki" / "concepts" / "beta.md").write_text(
-            '---\ntitle: "Beta Concept"\ntype: concept\ntags: [llm]\n'
-            "created: 2026-06-28 14:30\nupdated: 2026-06-28 14:30\n---\n\n# Beta Concept\n",
-            encoding="utf-8",
-        )
-        r = _run(self.root, "touch", "wiki/concepts/beta.md")
-        self.assertEqual(r.returncode, 0, r.stderr)
-        text = (self.root / "wiki" / "concepts" / "beta.md").read_text(encoding="utf-8")
-        self.assertIn("updated: {}".format(datetime.now().strftime("%Y-%m-%d")), text)
 
     def test_touch_missing_page(self):
         r = _run(self.root, "touch", "wiki/concepts/nope.md")

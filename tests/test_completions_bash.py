@@ -131,8 +131,6 @@ class TestBashCompletionBehavior:
             "--severity=",
             "--explain=",
             "--no-git",
-            "--check-version",
-            "--apply",
         ]:
             assert fl in cands, f"wiki lint 缺 flag: {fl} (实际: {cands})"
 

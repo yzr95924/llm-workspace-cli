@@ -32,7 +32,7 @@ FINDINGS = {
     "invalid-date": FindingSpec(
         "error",
         "frontmatter `created` / `updated` 不是有效 YYYY-MM-DD 或 YYYY-MM-DD HH:MM[:SS]",
-        "改为有效日期格式（stale / reviewed-stale 判定依赖此字段）",
+        "改为有效日期格式",
     ),
     "index-duplicate-entry": FindingSpec(
         "warn",
@@ -231,16 +231,6 @@ FINDINGS = {
         "frontmatter 闭合 `---` 与正文之间缺空行（已偏离金标准，页面仍可渲染）",
         "在闭合 `---` 后补空行",
     ),
-    "index-review-badge-drift": FindingSpec(
-        "warn",
-        "index.md 条目的 ✓/✗ 标识与被链页 frontmatter 的 reviewed 状态不一致",
-        "`llmw wiki write index add` 重挂条目刷新标识",
-    ),
-    "invalid-reviewed-value": FindingSpec(
-        "warn",
-        '`reviewed` 取值非严格 `true`（如 `"true"` / `yes` / `1` / `false`）',
-        "改为 `true` 或整体省略",
-    ),
     "log-format": FindingSpec(
         "warn",
         'log.md 行不符格式约定（破坏 `grep "^## \\[" log.md` 可用性；canonical 见 fixture 头部）',
@@ -261,26 +251,6 @@ FINDINGS = {
         "frontmatter `related` / `compared` 元素按内容根 wiki/ 相对解析后文件不存在",
         "修正路径（如 `concepts/X.md`）或补页",
     ),
-    "reviewed-at-missing": FindingSpec(
-        "warn",
-        "`reviewed: true` 但缺 `reviewed_at`",
-        "手动 Edit 补 `reviewed_at: YYYY-MM-DD`（不能跑 touch——touch 会清除 reviewed 字段）",
-    ),
-    "reviewed-at-orphan": FindingSpec(
-        "warn",
-        "存在 `reviewed_at` 但缺 `reviewed: true`",
-        "补 `reviewed: true` 或删 `reviewed_at`",
-    ),
-    "reviewed-stale": FindingSpec(
-        "warn",
-        "`reviewed: true` 但 `updated` 的日期晚于 `reviewed_at`（LLM 修改后漏清戳）",
-        "删 `reviewed` / `reviewed_at` 回未审核态；用户复审后手动写回两字段（不能跑 touch——touch 只清不补）",
-    ),
-    "stale-summary": FindingSpec(
-        "warn",
-        "未归档 source 页 `updated` 距今天数超过阈值（阈值随 finding 文本输出）",
-        "复查上游源文件是否有更新，必要时重摄取",
-    ),
     "wiki-format-version-ahead": FindingSpec(
         "warn",
         "wiki 的 Wiki Format 版本领先当前 CLI / skill 支持版本",
@@ -289,7 +259,7 @@ FINDINGS = {
     "wiki-format-version-stale": FindingSpec(
         "warn",
         "wiki 的 Wiki Format 版本落后当前 CLI / skill 支持版本",
-        "跑 `llmw wiki lint --check-version --apply` 取 upgrade plan，按 upgrade 流程升级",
+        "跑 `llmw wiki upgrade` 按 upgrade 流程升级",
     ),
     "wiki-format-version-unparsed": FindingSpec(
         "warn",
@@ -297,11 +267,6 @@ FINDINGS = {
         "AGENTS.md 是 byte-owned 禁手改——跑 `llmw wiki upgrade --apply` 重渲染（有 drift 先经用户裁定）",
     ),
     # --- info：提示 / 审计循环，不强制 ---
-    "pending-review": FindingSpec(
-        "info",
-        "未归档内容页未含 `reviewed: true`（仅提示）",
-        "用户复审后手动写 `reviewed: true` 与 `reviewed_at: YYYY-MM-DD`（不能跑 touch——touch 会清除 reviewed 字段）；不审则忽略",
-    ),
     "tag-not-in-taxonomy": FindingSpec(
         "info",
         "页面 tag 不在 wiki/tags.md 白名单（审计循环：用户删 bullet 后残留引用页显形）",

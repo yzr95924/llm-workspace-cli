@@ -1,6 +1,6 @@
 """llmw.content.upgrade — wiki 骨架升级引擎（`llmw wiki upgrade`）。
 
-确定性执行：byte-owned 重渲染 + growth 段嫁接 + legacy 路径表 + 版本钉写回 + 自检。
+确定性执行：byte-owned 重渲染 + growth 段嫁接 + 版本钉写回 + 自检
 幂等，任意中间态可重跑。终态 JSON（--json 恒可用，agent 判定依据）。
 current_format = wiki AGENTS.md 版本钉（解析失败 = null，如实上报，不冒充包内常量）；
 target = 包内常量。
@@ -15,7 +15,6 @@ import difflib
 import json
 import re
 import sys
-import tomllib
 from pathlib import Path
 from typing import Dict, List, NamedTuple, Optional, Tuple
 
@@ -25,9 +24,8 @@ from llmw.content import wiki_fixtures
 from llmw.content._check_common import compare_semver as _compare_semver
 from llmw.content._check_common import read_text as _read_text
 from llmw.content.wiki_lint import parse_format_version as _parse_format_version
-from llmw.errors import LegacyTableCorrupt, WikiDirMissing, WikiFormatMismatch
+from llmw.errors import WikiDirMissing, WikiFormatMismatch
 from llmw.fsutil import atomic_write, sha256_file
-from llmw.toml_io import TOMLDecodeError
 from llmw.wiki import store as wiki_store
 from llmw.workspace.gitignore import (
     GITIGNORE_LINES,
@@ -422,75 +420,6 @@ def apply_resync(wiki_root: Path, plan: List[Dict[str, object]]) -> List[Dict[st
     return changed
 
 
-def _load_legacy_table() -> List[Dict[str, str]]:
-    """读 llmw/content/legacy_paths.toml（若存在）；返 [[legacy]] 行列表。"""
-    here = Path(__file__).parent
-    toml_path = here / "legacy_paths.toml"
-    if not toml_path.is_file():
-        return []
-    try:
-        data = tomllib.loads(toml_path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError, TOMLDecodeError) as e:
-        raise LegacyTableCorrupt(
-            f"legacy_paths.toml 读取/解析失败: {e}",
-            hint="修复或重装 llmw（包内文件损坏），不要静默跳过 legacy 迁移",
-        ) from e
-    legacy = data.get("legacy", [])
-    if not isinstance(legacy, list) or any(not isinstance(entry, dict) for entry in legacy):
-        raise LegacyTableCorrupt(
-            f"{toml_path}: 'legacy' 必须是表数组",
-            hint="修复或重装 llmw（包内文件损坏），不要静默跳过 legacy 迁移",
-        )
-    return legacy
-
-
-def _pending_legacy_action(wiki_root: Path, entry: Dict[str, str]) -> Optional[str]:
-    kind = entry.get("kind", "")
-    old_rel = entry.get("old", "")
-    new_rel = entry.get("new", "")
-    if not old_rel:
-        return None
-    old_path = wiki_root / old_rel
-    new_path = wiki_root / new_rel if new_rel else None
-    if kind == "move" and new_path and old_path.exists() and not new_path.exists():
-        return "move"
-    if kind == "remove" and old_path.exists():
-        return "remove"
-    return None
-
-
-def apply_legacy_paths(wiki_root: Path, legacy_table: List[Dict[str, str]]) -> List[Dict[str, str]]:
-    """执行 legacy_paths.toml 表内移动/删除；返 changed[]。"""
-    changed = []  # type: List[Dict[str, str]]
-    for entry in legacy_table:
-        action = _pending_legacy_action(wiki_root, entry)
-        if action is None:
-            continue
-        old_rel = entry.get("old", "")
-        new_rel = entry.get("new", "")
-        old_path = wiki_root / old_rel
-        if action == "move":
-            new_path = wiki_root / new_rel
-            new_path.parent.mkdir(parents=True, exist_ok=True)
-            old_path.rename(new_path)
-            changed.append(
-                {
-                    "file": old_rel,
-                    "action": "legacy-move-to-" + (new_rel or "?"),
-                    "note": entry.get("note", ""),
-                }
-            )
-        else:
-            if old_path.is_dir():
-                import shutil
-
-                shutil.rmtree(old_path)
-            else:
-                old_path.unlink()
-            changed.append({"file": old_rel, "action": "legacy-remove", "note": entry.get("note", "")})
-    return changed
-
-
 def self_verify(wiki_root: Path) -> Dict[str, object]:
     """内联重跑 fixtures checker → 返 {error, warn, pass, skip, failures: [...]}。"""
     report = wiki_fixtures.run_checks(wiki_root, WIKI_FORMAT_VERSION)
@@ -532,19 +461,12 @@ def _collect_residue(plan: List[Dict[str, object]]) -> List[Dict[str, str]]:
 def _apply_plan_and_verify(
     wiki_root: Path,
     plan: List[Dict[str, object]],
-    legacy_table: List[Dict[str, str]],
 ) -> Tuple[List[Dict[str, str]], List[Dict[str, str]], Dict[str, object]]:
     changed = apply_resync(wiki_root, plan)
     _record_agents_md_fingerprint(wiki_root)
-    legacy_changed = apply_legacy_paths(wiki_root, legacy_table)
-    changed.extend(legacy_changed)
     residue = _collect_residue(plan)
     verified = self_verify(wiki_root)
     return changed, residue, verified
-
-
-def _legacy_pending_entries(wiki_root: Path, legacy_table: List[Dict[str, str]]) -> List[Dict[str, str]]:
-    return [entry for entry in legacy_table if _pending_legacy_action(wiki_root, entry) is not None]
 
 
 class SafeUpgradeAssessment(NamedTuple):
@@ -570,7 +492,6 @@ class SafeUpgradeResult(NamedTuple):
 class _SafeUpgradePlan(NamedTuple):
     assessment: SafeUpgradeAssessment
     plan: List[Dict[str, object]]
-    legacy_table: List[Dict[str, str]]
 
 
 def _manual_migration_notices(wiki_root: Path) -> Tuple[str, ...]:
@@ -619,18 +540,6 @@ def _inspect_upgrade_plan(plan: List[Dict[str, object]]) -> Tuple[List[str], Lis
     return reasons, actions
 
 
-def _legacy_assessment(wiki_root: Path) -> Tuple[List[Dict[str, str]], List[str]]:
-    try:
-        legacy_table = _load_legacy_table()
-    except LegacyTableCorrupt as e:
-        return [], [f"legacy_paths.toml 损坏: {e}"]
-    reasons = []  # type: List[str]
-    for pending in _legacy_pending_entries(wiki_root, legacy_table):
-        target = pending.get("new") or "(remove)"
-        reasons.append(f"有待执行 legacy 路径变更: {pending.get('old')} -> {target}")
-    return legacy_table, reasons
-
-
 def _assess_safe_upgrade_plan(wiki_root: Path) -> _SafeUpgradePlan:
     status = check_format_status(wiki_root)
     manual_notices = _manual_migration_notices(wiki_root)
@@ -642,7 +551,7 @@ def _assess_safe_upgrade_plan(wiki_root: Path) -> _SafeUpgradePlan:
             actions=(),
             manual_notices=manual_notices,
         )
-        return _SafeUpgradePlan(assessment, [], [])
+        return _SafeUpgradePlan(assessment, [])
     meta = _load_meta(wiki_root)
     if meta is None:
         assessment = SafeUpgradeAssessment(
@@ -652,15 +561,13 @@ def _assess_safe_upgrade_plan(wiki_root: Path) -> _SafeUpgradePlan:
             actions=(),
             manual_notices=manual_notices,
         )
-        return _SafeUpgradePlan(assessment, [], [])
+        return _SafeUpgradePlan(assessment, [])
     reasons = _pristine_reasons(wiki_root, meta)
     plan = plan_resync(wiki_root, meta=meta)
     if not plan:
         reasons.append("无骨架差异可同步")
     plan_reasons, actions = _inspect_upgrade_plan(plan)
     reasons.extend(plan_reasons)
-    legacy_table, legacy_reasons = _legacy_assessment(wiki_root)
-    reasons.extend(legacy_reasons)
     assessment = SafeUpgradeAssessment(
         format=status,
         safe=not reasons,
@@ -668,7 +575,7 @@ def _assess_safe_upgrade_plan(wiki_root: Path) -> _SafeUpgradePlan:
         actions=tuple(actions),
         manual_notices=manual_notices,
     )
-    return _SafeUpgradePlan(assessment, plan, legacy_table)
+    return _SafeUpgradePlan(assessment, plan)
 
 
 def assess_safe_upgrade(wiki_root: Path) -> SafeUpgradeAssessment:
@@ -694,7 +601,7 @@ def apply_safe_upgrade(wiki_root: Path) -> SafeUpgradeResult:
             verified={},
             manual_notices=assessment.manual_notices,
         )
-    _, _, verified = _apply_plan_and_verify(wiki_root, upgrade_plan.plan, upgrade_plan.legacy_table)
+    _, _, verified = _apply_plan_and_verify(wiki_root, upgrade_plan.plan)
     status = SAFE_UPGRADE_STATUS_VERIFY_FAILED if verified.get("error", 0) > 0 else SAFE_UPGRADE_STATUS_DONE
     return SafeUpgradeResult(
         status=status,
@@ -825,25 +732,7 @@ def run_upgrade(wiki_root: Path, *, dry_run: bool = True, yes: bool = False, as_
                 print(line)
         return 0
 
-    try:
-        legacy_table = _load_legacy_table()
-    except LegacyTableCorrupt as e:
-        result = {
-            "status": "error",
-            "current_format": current_format,
-            "target_format": WIKI_FORMAT_VERSION,
-            "error": str(e),
-            "hint": e.hint,
-        }
-        if as_json:
-            print(json.dumps(result, indent=2, ensure_ascii=False))
-        else:
-            print(f"[llmw] error: {result['error']}", file=sys.stderr)
-            if result.get("hint"):
-                print(f"[llmw] hint: {result['hint']}", file=sys.stderr)
-        return e.exit_code
-
-    changed, residue, verified = _apply_plan_and_verify(wiki_root, plan, legacy_table)
+    changed, residue, verified = _apply_plan_and_verify(wiki_root, plan)
     if verified.get("error", 0) > 0:
         result = {
             "status": "verify_failed",

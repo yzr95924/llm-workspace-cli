@@ -314,16 +314,6 @@ def build_parser() -> argparse.ArgumentParser:
         "--no-git", action="store_true", help="跳过 raw/ 的 git status 检查"
     )
     pw_lint.add_argument(
-        "--check-version",
-        action="store_true",
-        help="扫描 format 版本 + legacy 现场（互斥模式；默认 dry-run）",
-    )
-    pw_lint.add_argument(
-        "--apply",
-        action="store_true",
-        help="与 --check-version 联用：把 upgrade plan 以 JSON 输出到 stdout",
-    )
-    pw_lint.add_argument(
         "--explain",
         metavar="NAME",
         help="解释 finding（含义 / 严重性 / 修法）；NAME 为 finding 名或 all（自包含，不跑检查）",
@@ -497,8 +487,9 @@ def _cmd_status(args) -> int:
 
 
 def _resolve_content_root(args) -> Path:
-    """内容层 wiki root 解析：--path 直传 / --name 经 workspace / $LLM_WIKI_ROOT 兜底。"""
+    """内容层 wiki root 解析：--path / --name 显式优先，其次 cwd 向上找，最后 $LLM_WIKI_ROOT 兜底"""
     from llmw.errors import MissingRequiredFlag, WikiNotFound
+    from llmw.wiki.store import find_wiki_root
     from llmw.workspace import store as ws_store
 
     path = getattr(args, "path", None)
@@ -517,13 +508,22 @@ def _resolve_content_root(args) -> Path:
                 hint="`llmw wiki --name=NAME add` 注册，或直接用 --path=DIR 指向 wiki 根目录",
             )
         return (ws_root / entry.path).resolve()
+    cwd_root = find_wiki_root(Path.cwd())
     env_root = os.environ.get("LLM_WIKI_ROOT")
-    if env_root:
-        return Path(env_root).expanduser().resolve()
+    env_path = Path(env_root).expanduser().resolve() if env_root else None
+    if cwd_root is not None:
+        if env_path is not None and env_path != cwd_root.resolve():
+            raise LlmwError(
+                f"cwd 所在 wiki 与 $LLM_WIKI_ROOT 指向不同: {cwd_root} != {env_path}",
+                hint="cd 到目标 wiki，或显式传 --path=DIR / --name=NAME；或修正 $LLM_WIKI_ROOT",
+            )
+        return cwd_root
+    if env_path is not None:
+        return env_path
     raise MissingRequiredFlag(
         "内容子命令需要 --path=DIR 或 --name=NAME",
-        hint="--name 经 workspace 解析；--path 直传任意 wiki 根目录（未注册 wiki / 测试场景）；"
-        "或设 $LLM_WIKI_ROOT 环境变量",
+        hint="--name 经 workspace 解析；--path 直传任意 wiki 根目录；"
+        "或 cd 到 wiki 目录 / 设 $LLM_WIKI_ROOT 环境变量",
     )
 
 
@@ -534,8 +534,6 @@ def _run_wiki_lint(root: Path, args) -> int:
         root,
         severity=args.severity,
         no_git=args.no_git,
-        check_version=args.check_version,
-        apply=args.apply,
         json_mode=_flag(args, "json"),
     )
 

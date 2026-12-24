@@ -13,7 +13,7 @@ description: |
 
 - **输入**：wiki 根 = session cwd；cwd 是 wiki 子目录时向上找 `AGENTS.md` +
   `wiki_metadata.toml` 确认根。cwd 不在 wiki 内时读 `$LLM_WIKI_ROOT`；cwd 与 env
-  指向不同 wiki 时停下问用户。仍定不了就问用户。
+  指向不同 wiki 时 CLI 会拒绝执行，停下问用户。仍定不了就问用户。
   wiki 根须含 `AGENTS.md` 与 `wiki_metadata.toml`，否则本 skill 不适用并告知用户
 - **输出**：写操作更新 wiki/ 内容页，并按 wiki 根 `AGENTS.md` 的写入纪律同步
   index / log / tags；查询答案与 lint 报告在会话内交付
@@ -21,9 +21,8 @@ description: |
 ## 执行原则
 
 - **机械操作走 CLI**：内容页、index / log 的常规写操作走 `llmw wiki write` 系列，格式与滚动窗口截断由 `write` 保证，lint 只兜底带外手改；
-  所有 `llmw` 内容命令显式带 `--path=<wiki-root>`（解析出的 wiki 根绝对路径，不依赖
-  `$LLM_WIKI_ROOT` 是否注入）；`<page>` 用相对 wiki 根的路径，须带 `wiki/` 前缀，如
-  `wiki/concepts/foo.md`；
+  内容命令按 cwd / `$LLM_WIKI_ROOT` 解析 wiki 根，跨目录调用时显式带 `--path=<wiki-root>`；
+  `<page>` 用相对 wiki 根的路径，须带 `wiki/` 前缀，如 `wiki/concepts/foo.md`；
   `write` 覆盖不了的形态直接编辑文件（anchor 等 CLI 专属对象仍走各自子命令）。建不建页、
   怎么综合、矛盾怎么记，由 agent 判断；裁定归用户
 - **不跨 wiki**：wiki 根确定后，不读取、搜索或写入其他 wiki；一个 wiki 一个主题，

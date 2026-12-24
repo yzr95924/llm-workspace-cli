@@ -10,9 +10,6 @@ from typing import Dict, List, Optional, Tuple
 
 SEMVER_RE = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+")
 
-# 模板零出边引用：§节号引用（如 `§6`；文件级 pattern 清单由各 check 文件自持）
-TEMPLATE_OUTBOUND_SECTION_RE = re.compile(r"§[0-9]")
-
 _ANCHOR_TABLE_RE = re.compile(r"^\[\[(\w+)\]\]\s*$")
 _ANCHOR_STRING_RE = re.compile(r'^([a-z_]+)\s*=\s*"((?:[^"\\]|\\.)*)"\s*$')
 _ANCHOR_SCALAR_RE = re.compile(r"^([a-z_]+)\s*=\s*([0-9]+|true|false)\s*$")
@@ -95,18 +92,6 @@ def compare_semver(a: Optional[str], b: Optional[str]) -> str:
     if av > bv:
         return "newer"
     return "equal"
-
-
-def scan_template_outbound_refs(text: str, patterns: Tuple[str, ...]) -> List[str]:
-    """扫模板出边引用，返回 ["<行号>:<模式>", ...]；patterns 由调用方传入。"""
-    hits: List[str] = []
-    for ln_no, ln in enumerate(text.splitlines(), 1):
-        for pat in patterns:
-            if pat in ln:
-                hits.append(f"{ln_no}:{pat}")
-        if TEMPLATE_OUTBOUND_SECTION_RE.search(ln):
-            hits.append(f"{ln_no}:§节号引用")
-    return hits
 
 
 def format_rules_md(title: str, registry: List[Dict[str, object]]) -> str:

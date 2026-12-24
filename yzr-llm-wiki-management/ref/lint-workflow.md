@@ -11,8 +11,7 @@ llmw wiki --path=<wiki-root> lint --explain=all
 ## 流程
 
 1. 读 wiki 根 `AGENTS.md` 与 `wiki/index.md`，跑 lint
-2. 遇 `wiki-format-version-stale` / `wiki-format-version-unparsed` 时跑
-   `llmw wiki --path=<wiki-root> lint --check-version` 并走
+2. 遇 `wiki-format-version-stale` / `wiki-format-version-unparsed` 时走
    [章节](upgrade-workflow.md#流程)；
    `wiki-format-version-ahead` 不升级，告知用户更新 llmw
 3. wiki 少于 200 页时补语义巡检，更大 wiki 只在发现线索时处理：
@@ -29,7 +28,6 @@ llmw wiki --path=<wiki-root> lint --explain=all
    `llmw wiki --path=<wiki-root> write log --op=lint --title="<巡检摘要>"`
 6. report-only 分支（用户要求只报告）：报告后直接记 log（无 finding 也记），不修改
    任何内容页 / index / tags
-7. `--check-version` 的 fixtures 修复走[章节](upgrade-workflow.md#流程)
 
 ## 完成口径
 

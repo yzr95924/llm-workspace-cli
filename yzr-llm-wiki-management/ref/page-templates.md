@@ -12,8 +12,6 @@ frontmatter 只支持单行 `key: value`、inline 数组 `[a, b]`、`- item` 列
 - `title` / `type` / `created` / `updated` / `tags`：必填；由 `write new` 生成，日期用
   `YYYY-MM-DD HH:MM`
 - `description`：推荐，一句话摘要；非空时进入 index 条目
-- `reviewed` / `reviewed_at`：人工审核信号；改正文后审核失效，见
-  [章节](#生命周期与归档)
 - `contested` / `contradictions`：未裁定矛盾信号；字段语义见[章节](#矛盾处理)
 - `related` / `compared`：按 `wiki/` 内容根解析（如 `concepts/a.md`）
 - `contradictions`：按本页所在目录解析，与正文链接同基准
@@ -85,16 +83,13 @@ frontmatter 只支持单行 `key: value`、inline 数组 `[a, b]`、`- item` 列
    `contested: true`，双方用 `contradictions` 互指；纯转述的 source 页不打标
 4. 用户裁定后同时移除双方 `contested` 与 `contradictions`（矛盾已裁定，不应保留
    未裁定矛盾元数据）；改过正文的生命周期同[章节](#生命周期与归档)
-5. raw 与 wiki 摘要矛盾不是两说并列场景：以 raw 为准，修正摘要并重新审核
+5. raw 与 wiki 摘要矛盾不是两说并列场景：以 raw 为准，修正摘要
 
 
 ## 生命周期与归档
 
 - 改 `type`、`sources`、页面路径等关键字段前先经用户确认；普通正文修改不走这条确认
-- 改过正文就跑 `llmw wiki write touch <page>`；这会更新 `updated` 并清除过期的
-  `reviewed` 信号
-- 人工复审在最后一次正文修改之后：用户通读页面、核对关键 raw 与交叉引用后，才写
-  `reviewed: true` 与当天 `reviewed_at`（手动 Edit，不跑 touch）
+- 改过正文就跑 `llmw wiki write touch <page>` 更新 `updated`
 - 新建 entity / concept 页：同一对象在 ≥ 2 个 source 页出现，或是某 source 页的中心
   主题；路过提及不建页
 - 追加已有页：source 提到已覆盖对象时，只往参考来源段追加条目，不重写该页

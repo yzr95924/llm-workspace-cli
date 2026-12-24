@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """wiki_fixtures — wiki 约定文件的结构性字节合规检查（`llmw wiki check-fixtures`）。
 
-只查结构；语义合并（字段升级 / 条目归并等）由 agent 走 upgrade plan 处理。
-不写文件、不产 plan（plan 由 `lint --check-version --apply` 生成）。退出码 0/1/2 = pass / error fail / 运行错误。
+只查结构；语义合并（字段升级 / 条目归并等）由 agent 走 `llmw wiki upgrade` 流程处理
+不写文件、不产 plan；退出码 0/1/2 = pass / error fail / 运行错误
 新增 check：registry 加条目（骨架类并加 SKELETON_REGISTRY 描述符）。
 """
 
@@ -20,26 +20,14 @@ from llmw.content._check_common import (
     compare_semver as _compare_semver,
 )
 from llmw.content._check_common import (
-    parse_anchor_entries,
-)
-from llmw.content._check_common import (
     print_rules as _print_rules,
 )
 from llmw.content._check_common import (
     read_text as _read_text,
 )
-from llmw.content._check_common import (
-    scan_template_outbound_refs as _scan_template_outbound_refs,
-)
-from llmw.content.external_anchor import SOURCE_NAME_RE
-from llmw.content.log_format import LOG_LINE_RE
 from llmw.content.page_types import TYPE_TO_SECTION
 from llmw.content.render import render_wiki_agents_md
-from llmw.content.wiki_lint import (
-    ANCHOR_FILENAME,
-    EXTERNAL_SUBDIR,
-    parse_format_version,
-)
+from llmw.content.wiki_lint import parse_format_version
 from llmw.errors import WikiMetadataCorrupt
 from llmw.wiki import store as wiki_store
 
@@ -50,7 +38,7 @@ CHECK_REGISTRY = [
         "id": "agents-version-is-current",
         "severity": "error",
         "file": "AGENTS.md",
-        "rule_ref": "lint-workflow.md#流程（--check-version wiki-format-version）",
+        "rule_ref": "lint-workflow.md#流程",
         "desc": "AGENTS.md 末尾当前配置表的 Wiki Format 版本行需与 --target-format 一致",
     },
     {
@@ -61,13 +49,6 @@ CHECK_REGISTRY = [
         "desc": "AGENTS.md 与包内 agents-md-template.md 渲染稿字节一致（渲染变量替换后）；定制纪律应沉淀到 MEMORY/",
     },
     {
-        "id": "template-no-outbound-refs",
-        "severity": "error",
-        "file": "AGENTS.md",
-        "rule_ref": "<wiki-root>/AGENTS.md：模板与升级",
-        "desc": "模板零出边引用——不得含 page-templates/lint-workflow/SKILL.md/ref/yzr-llm-wiki-management/OKF/阿拉伯数字 §节号（wiki 侧读不到 skill 目录，指针全是死引用）",
-    },
-    {
         "id": "gitignore-external-track-toml",
         "severity": "error",
         "file": ".gitignore",
@@ -75,32 +56,11 @@ CHECK_REGISTRY = [
         "desc": ".gitignore 含 `raw/external/*` 排除 + `!raw/external/.symlink-anchor.toml` 跟踪",
     },
     {
-        "id": "symlink-anchor-toml-schema",
-        "severity": "error",
-        "file": "raw/external/.symlink-anchor.toml",
-        "rule_ref": "external-repo.md#接入",
-        "desc": "raw/external/.symlink-anchor.toml（若存在）：合法 TOML + [[entry]] 数组 + 必填字段齐 + git 身份字段可选（schema 归 CLI 持有，`llmw wiki external` 子命令维护）",
-    },
-    {
-        "id": "symlink-anchor-toml-symlink-matches",
-        "severity": "error",
-        "file": "raw/external/",
-        "rule_ref": "<wiki-root>/AGENTS.md 的 raw/external/ 边界表行（顶层 symlink + anchor 布局）",
-        "desc": "anchor 每个 [[entry]].symlink 对应 external/ 顶层同名 symlink；anchor 无对应 symlink / orphan symlink 一并检查",
-    },
-    {
         "id": "index-md-categories-stable",
         "severity": "warn",
         "file": "wiki/index.md",
         "rule_ref": "wiki/index.md fixture header (wiki 实例内直接可读)",
         "desc": "wiki/index.md 含 {} 类别标题 ({})".format(len(TYPE_TO_SECTION), " / ".join(TYPE_TO_SECTION.values())),
-    },
-    {
-        "id": "log-md-format-strict",
-        "severity": "error",
-        "file": "wiki/log.md",
-        "rule_ref": "wiki/log.md fixture header (wiki 实例内直接可读)",
-        "desc": "wiki/log.md 每行匹配 `^## [YYYY-MM-DD HH:MM] (ingest|query|lint|setup) | .+$`（HH:MM 可选；老 wikis date-only 仍合法，宽容解析）",
     },
     {
         "id": "scripts-md-no-frontmatter",
@@ -135,26 +95,6 @@ YAML_FRONT_MATTER_RE = re.compile(r"^---\s*\n.*?\n---\s*\n", re.DOTALL)
 def _skill_format_version() -> Optional[str]:
     """wiki format 版本（SSOT = llmw.WIKI_FORMAT_VERSION 包内常量）。"""
     return WIKI_FORMAT_VERSION
-
-
-def _parse_anchor_minimal(anchor_path: Path) -> Optional[List[Dict[str, str]]]:
-    """fixtures 侧 anchor 解析：schema 必须为 1，captured_at 空串过滤（比 external_anchor.load 严）。
-
-    返回 List[Dict] 或 None（缺失 / 解析失败 / 无有效 entry / schema 不匹配）。
-    """
-    text = _read_text(anchor_path)
-    if text is None:
-        return None
-    entries, schema_version = parse_anchor_entries(text)
-    if schema_version is not None and schema_version != "1":
-        return None
-
-    valid = [
-        e
-        for e in entries
-        if all(e.get(k) for k in ("symlink", "target", "captured_at")) and e.get("kind") == "external-repo"
-    ]
-    return valid if valid else None
 
 
 # 各 check 函数：返 dict 至少含 "passed"；False 时尽量附 "expected"/"actual"
@@ -233,33 +173,6 @@ def check_agents_md_template_sync(wiki_root: Path, info: Dict[str, str]) -> Dict
     return out
 
 
-# 模板零出边引用（模板 = 引用图汇点）：指向 skill 目录的指针对 wiki 侧 agent 是死指针
-TEMPLATE_OUTBOUND_PATTERNS = (
-    "page-templates.md",
-    "lint-workflow.md",
-    "SKILL.md",
-    "ref/",
-    "yzr-llm-wiki-management",
-    "OKF",
-)
-
-
-def check_template_no_outbound_refs(wiki_root: Path, info: Dict[str, str]) -> Dict[str, object]:
-    """包内 agents-md-template.md 零出边引用（零白名单；违反 → skill 侧修复）。"""
-    out = {"passed": True, "file": "agents-md-template.md"}  # type: Dict[str, object]
-    template = _read_text(wiki_templates_dir() / "agents-md-template.md")
-    if template is None:
-        out["passed"] = None
-        out["skipped"] = "agents-md-template.md 未找到（无法模板自检）"
-        return out
-    hits = _scan_template_outbound_refs(template, TEMPLATE_OUTBOUND_PATTERNS)
-    if hits:
-        out["passed"] = False
-        out["expected"] = "模板不含任何指向 skill 目录的引用（自包含措辞；SKILL.md 单向指入模板）"
-        out["actual"] = "出边引用: " + "; ".join(hits[:8])
-    return out
-
-
 def check_gitignore_external_track(wiki_root: Path, info: Dict[str, str]) -> Dict[str, object]:
     """.gitignore 含 raw/external/* 排除 + !raw/external/.symlink-anchor.toml 跟踪"""
     out = {  # type: Dict[str, object]
@@ -293,86 +206,6 @@ def check_gitignore_external_track(wiki_root: Path, info: Dict[str, str]) -> Dic
     return out
 
 
-def check_symlink_anchor_toml_schema(wiki_root: Path, info: Dict[str, str]) -> Dict[str, object]:
-    """.symlink-anchor.toml（若存在）合法 + 必填字段齐 + git 身份字段可选"""
-    out = {  # type: Dict[str, object]
-        "passed": True,
-        "file": f"raw/{EXTERNAL_SUBDIR}/{ANCHOR_FILENAME}",
-    }
-    anchor_path = wiki_root / "raw" / EXTERNAL_SUBDIR / ANCHOR_FILENAME
-    if not anchor_path.exists():
-        out["passed"] = None  # type: ignore
-        out["skipped"] = "anchor 文件不存在（external/ 无 symlink 时可不建）"
-        return out
-
-    entries = _parse_anchor_minimal(anchor_path)
-    if entries is None:
-        out["passed"] = False  # type: ignore
-        out["actual"] = "TOML 解析失败 / 无有效 [[entry]] / 必填字段缺失"
-        out["expected"] = (
-            "schema_version = 1（顶层）+ 至少 1 个 [[entry]]（每 entry 含 symlink/target/captured_at/kind='external-repo'）"
-        )
-        return out
-
-    bad_entries = []  # type: List[str]
-    for entry in entries:
-        sym = entry.get("symlink", "<no-symlink>")
-        target = entry.get("target", "")
-        # 必填字段：parse 函数已保证 symlink/target/captured_at 非空 + kind='external-repo'
-        # 此处额外核对 symlink 命名规则 + target 非空
-        if not SOURCE_NAME_RE.match(sym):
-            bad_entries.append(f"{sym}: 不合 kebab-case")
-        if not target:
-            bad_entries.append(f"{sym}: target 字段空")
-    if bad_entries:
-        out["passed"] = False  # type: ignore
-        out["actual"] = "; ".join(bad_entries)
-        out["expected"] = "每 entry symlink 合 `^[a-z0-9][a-z0-9-]*$` + target 非空"
-        return out
-    return out
-
-
-def check_symlink_anchor_toml_symlink_matches(wiki_root: Path, info: Dict[str, str]) -> Dict[str, object]:
-    """anchor entry ↔ external/ 顶层 symlink 双向匹配"""
-    out = {  # type: Dict[str, object]
-        "passed": True,
-        "file": f"raw/{EXTERNAL_SUBDIR}/",
-    }
-    anchor_path = wiki_root / "raw" / EXTERNAL_SUBDIR / ANCHOR_FILENAME
-    if not anchor_path.exists():
-        out["passed"] = None  # type: ignore
-        out["skipped"] = "anchor 文件不存在"
-        return out
-
-    external_dir = wiki_root / "raw" / EXTERNAL_SUBDIR
-    if not external_dir.is_dir():
-        out["passed"] = None  # type: ignore
-        out["skipped"] = "raw/external/ 目录不存在"
-        return out
-
-    entries = _parse_anchor_minimal(anchor_path)
-    if entries is None:
-        # schema check 已报，此处跳过避免重复（passed=None）
-        out["passed"] = None  # type: ignore
-        out["skipped"] = "anchor 解析失败（已被 #3 报）"
-        return out
-
-    entry_symlinks = {e["symlink"] for e in entries if e.get("symlink")}
-    real_symlinks = {p.name for p in external_dir.iterdir() if p.is_symlink()}
-
-    orphan_entry = sorted(entry_symlinks - real_symlinks)  # anchor 有 entry 但 symlink 缺
-    orphan_symlink = sorted(real_symlinks - entry_symlinks)  # symlink 有但 anchor 无 entry
-
-    if orphan_entry or orphan_symlink:
-        out["passed"] = False  # type: ignore
-        out["actual"] = (f"anchor 缺 symlink: {orphan_entry}; " if orphan_entry else "") + (
-            f"symlink 缺 entry: {orphan_symlink}" if orphan_symlink else ""
-        )
-        out["expected"] = "anchor [[entry]].symlink 与 external/ 顶层 symlink 一一对应"
-        return out
-    return out
-
-
 def check_index_md_categories(wiki_root: Path, info: Dict[str, str]) -> Dict[str, object]:
     """wiki/index.md 含全部类别标题（顺序可调）"""
     out = {  # type: Dict[str, object]
@@ -397,34 +230,6 @@ def check_index_md_categories(wiki_root: Path, info: Dict[str, str]) -> Dict[str
         out["passed"] = False  # type: ignore
         out["actual"] = f"缺类别: {missing}"
         out["expected"] = "{} 类别齐全 ({})".format(len(TYPE_TO_SECTION), " / ".join(TYPE_TO_SECTION.values()))
-        return out
-    return out
-
-
-def check_log_md_format(wiki_root: Path, info: Dict[str, str]) -> Dict[str, object]:
-    """wiki/log.md 每行匹配严格格式（仅 ## 一级 heading 行）"""
-    out = {  # type: Dict[str, object]
-        "passed": True,
-        "file": "wiki/log.md",
-    }
-    text = _read_text(wiki_root / "wiki" / "log.md")
-    if text is None:
-        out["passed"] = None  # type: ignore
-        out["skipped"] = "wiki/log.md 不存在"
-        return out
-    bad_lines = []  # type: List[int]
-    for i, line in enumerate(text.splitlines(), start=1):
-        if not line.strip():
-            continue
-        # 仅检查 ## 一级 heading 行（与 wiki_lint.check_log_format 同口径；
-        # 条目正则即以 ## 起头）；其它行（续段落 / 描述）允许
-        if line.lstrip().startswith("## "):
-            if not LOG_LINE_RE.match(line):
-                bad_lines.append(i)
-    if bad_lines:
-        out["passed"] = False  # type: ignore
-        out["actual"] = f"不合规行: {bad_lines[:5]}{'... (前 5 行)' if len(bad_lines) > 5 else ''}"
-        out["expected"] = "每行匹配 `^## [YYYY-MM-DD HH:MM] (ingest|query|lint|setup) | .+$`"
         return out
     return out
 
@@ -694,12 +499,8 @@ CHECK_REGISTRY.extend(
 CHECK_FUNCTIONS = [
     ("agents-version-is-current", check_agents_version),
     ("agents-md-template-sync", check_agents_md_template_sync),
-    ("template-no-outbound-refs", check_template_no_outbound_refs),
     ("gitignore-external-track-toml", check_gitignore_external_track),
-    ("symlink-anchor-toml-schema", check_symlink_anchor_toml_schema),
-    ("symlink-anchor-toml-symlink-matches", check_symlink_anchor_toml_symlink_matches),
     ("index-md-categories-stable", check_index_md_categories),
-    ("log-md-format-strict", check_log_md_format),
     ("scripts-md-no-frontmatter", check_scripts_md_no_frontmatter),
     ("tags-md-no-frontmatter", check_tags_md_no_frontmatter),
     ("wiki-metadata-reads-satisfied", check_wiki_metadata_reads_satisfied),

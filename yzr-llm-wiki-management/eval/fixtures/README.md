@@ -23,8 +23,7 @@ python3 scripts/test/build_wiki_eval.py <case-id> <sandbox>
 
 1. 生成骨架
 2. 拷基底，再拷本用例覆盖文件
-3. `write index add`（orphans 跳过；reviewed 页的 `✓ reviewed` 标识由该命令按
-   frontmatter 派生）
+3. `write index add`（orphans 跳过）
 4. `write log --op=ingest`（按 source 页 `created` 排序）
 5. 追加 tags 生长段
 

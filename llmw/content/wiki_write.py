@@ -241,22 +241,6 @@ def _insert_index_entry(lines, section, entry, title):
     return out[: target_idx + 1] + section_lines + out[target_idx + 1 :]
 
 
-_REVIEWED_STRICT_RE = re.compile(r"^reviewed:[ \t]*true[ \t]*$", re.MULTILINE)
-
-
-def _review_badge(page_text, fm):
-    """reviewed 页的 index 条目 ✓ 标识；判定与 lint index-review-badge-drift 同口径
-    （frontmatter 内字面量 true + reviewed_at 非空），不满足则不造标识。"""
-    fm_match = _FRONTMATTER_RE.match(page_text)
-    if not fm_match or not _REVIEWED_STRICT_RE.search(fm_match.group(1)):
-        return ""
-    raw = fm.get("reviewed_at")
-    reviewed_at = str(raw).strip() if raw is not None else ""
-    if not reviewed_at:
-        return ""
-    return " ✓ reviewed " + reviewed_at
-
-
 def _add_index_entry(wiki_root, index_path, text, rel, link):
     """index add：新增条目或按 frontmatter 刷新既有条目，已一致则跳过"""
     page_path = Path(wiki_root) / rel
@@ -271,7 +255,7 @@ def _add_index_entry(wiki_root, index_path, text, rel, link):
     if section is None:
         return "index add 需要目标页 type 为内容页类型之一（当前: {}）".format(fm.get("type")), 1
     desc = str(fm.get("description", "")).strip()
-    entry = "- [{}]({}){}{}".format(title, link, (" — " + desc) if desc else "", _review_badge(page_text, fm))
+    entry = "- [{}]({}){}".format(title, link, (" — " + desc) if desc else "")
 
     lines = text.splitlines(keepends=True)
     existing = [ln for ln in lines if _index_entry_link(ln) == link]
@@ -379,9 +363,6 @@ def cmd_touch(wiki_root, args):
         if re.match(r"^updated:\s*", line):
             new_lines.append(f"updated: {now}\n")
             changed.append(f"updated→{now}")
-        elif re.match(r"^(reviewed|reviewed_at):\s*", line):
-            changed.append("删 {}".format(line.split(":", 1)[0].strip()))
-            continue
         else:
             new_lines.append(line)
     if not any(re.match(r"^updated:\s*", ln) for ln in new_lines):
@@ -488,7 +469,7 @@ def build_subparsers(sub) -> None:
     p_index.add_argument("page", help="wiki/ 内页面路径，如 wiki/sources/foo.md")
     p_index.set_defaults(func=cmd_index)
 
-    p_touch = sub.add_parser("touch", help="编辑后更新 updated + 清 reviewed 戳")
+    p_touch = sub.add_parser("touch", help="编辑后更新 updated 时间戳")
     p_touch.add_argument("page", help="wiki/ 内页面路径，如 wiki/concepts/foo.md")
     p_touch.set_defaults(func=cmd_touch)
 

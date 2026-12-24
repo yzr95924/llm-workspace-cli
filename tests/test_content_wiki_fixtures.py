@@ -11,6 +11,7 @@ CLI，只读 skill 侧模板 + fixtures。
 
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -272,24 +273,42 @@ class AgentsTemplateSyncTest(unittest.TestCase):
         self.assertIs(c["passed"], False)
 
 
+TEMPLATE_OUTBOUND_PATTERNS = (
+    "page-templates.md",
+    "lint-workflow.md",
+    "SKILL.md",
+    "ref/",
+    "yzr-llm-wiki-management",
+    "OKF",
+)
+_TEMPLATE_OUTBOUND_SECTION_RE = re.compile(r"§[0-9]")
+
+
+def _scan_template_outbound_refs(text):
+    hits = []
+    for ln_no, ln in enumerate(text.splitlines(), 1):
+        for pat in TEMPLATE_OUTBOUND_PATTERNS:
+            if pat in ln:
+                hits.append(f"{ln_no}:{pat}")
+        if _TEMPLATE_OUTBOUND_SECTION_RE.search(ln):
+            hits.append(f"{ln_no}:§节号引用")
+    return hits
+
+
 class TemplateNoOutboundRefsTest(unittest.TestCase):
-    """模板零出边引用（架构不变量）——检测逻辑喂合成文本 + 端到端干净 pass。"""
-
-    def _scan(self, text):
-        """直接调用模块内的扫描函数（不改真实模板文件）。"""
-        from llmw.content._check_common import scan_template_outbound_refs
-        from llmw.content.wiki_fixtures import TEMPLATE_OUTBOUND_PATTERNS
-
-        return scan_template_outbound_refs(text, TEMPLATE_OUTBOUND_PATTERNS)
+    """模板零出边引用（架构不变量）——检测逻辑喂合成文本 + 真实模板直接扫"""
 
     def test_clean_text_no_hits(self):
         self.assertEqual(
-            self._scan("# 标题\n\n- 自包含措辞（见本文件顶部「关键」段）\n"), []
+            _scan_template_outbound_refs(
+                "# 标题\n\n- 自包含措辞（见本文件顶部「关键」段）\n"
+            ),
+            [],
         )
 
     def test_skill_file_refs_detected(self):
         text = "见 page-templates.md §一 与 lint-workflow.md §二\n且 SKILL.md、ref/、yzr-llm-wiki-management、OKF 都算"
-        hits = self._scan(text)
+        hits = _scan_template_outbound_refs(text)
         for pat in (
             "page-templates.md",
             "lint-workflow.md",
@@ -302,19 +321,19 @@ class TemplateNoOutboundRefsTest(unittest.TestCase):
 
     def test_arabic_section_ref_detected(self):
         self.assertTrue(
-            any("§节号" in h for h in self._scan("详见 external-repo.md §1"))
+            any(
+                "§节号" in h
+                for h in _scan_template_outbound_refs("详见 external-repo.md §1")
+            )
         )
 
     def test_chinese_section_ref_ok(self):
-        self.assertEqual(self._scan("详见本文件 §二「页面类型」段"), [])
+        self.assertEqual(
+            _scan_template_outbound_refs("详见本文件 §二「页面类型」段"), []
+        )
 
-    def test_check_passes_on_clean_wiki(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            build_wiki(tmp)
-            code, report = run_check(tmp)
-        self.assertEqual(code, 0)
-        c = check_by_id(report, "template-no-outbound-refs")
-        self.assertIs(c["passed"], True)
+    def test_package_template_has_no_outbound_refs(self):
+        self.assertEqual(_scan_template_outbound_refs(AGENTS_TEMPLATE), [])
 
 
 class SkeletonCheckTest(unittest.TestCase):

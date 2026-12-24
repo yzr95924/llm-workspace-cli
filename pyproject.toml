@@ -16,7 +16,7 @@ llmw = "llmw.cli:main"
 packages = ["llmw", "llmw.workspace", "llmw.wiki", "llmw.content"]
 
 [tool.setuptools.package-data]
-"llmw.content" = ["templates/**/*.md", "templates/**/*.template", "templates/**/gitignore", "legacy_paths.toml"]
+"llmw.content" = ["templates/**/*.md", "templates/**/*.template", "templates/**/gitignore"]
 
 [tool.ruff]
 # ruff 双配置并存（刻意）：根配置管 CLI 包 + tests（默认规则 E4/E7/E9/F）；

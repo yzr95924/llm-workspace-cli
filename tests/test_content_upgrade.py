@@ -1,14 +1,10 @@
 #!/usr/bin/env python3
-"""test_content_upgrade — `llmw wiki upgrade` / lint upgrade-plan 契约测试
+"""test_content_upgrade — `llmw wiki upgrade` 契约测试
 
 钉住 agent 可见契约（此前零覆盖，改动靠人工审计）：
   1. upgrade 终态 `status` 合法 + `current_format` 来自 wiki AGENTS.md 版本钉
      （不冒充 CLI 常量——曾经恒等于 WIKI_FORMAT_VERSION，字段说谎）
-  2. lint plan `fixtures_actions[]` 每条含 `to_action` 与 severity / rule_ref
-     字段（agent 直接可执行）
-  3. `agent_rules` 不含已退役动作（frontmatter-rename / file-move）与
-     "不调 ingest / query / lint" 矛盾项（workflow 第 4/5 步必须跑 lint）
-  4. skeleton check 的 expected/actual 语义：expected = 缺失清单（agent 照补），
+  2. skeleton check 的 expected/actual 语义：expected = 缺失清单（agent 照补），
      actual = 缺失计数；不再指向 agent 读不到的包内 fixtures
 
 stdlib unittest + subprocess 调真实 CLI；scratch wiki 复用 test_content_wiki_fixtures
@@ -86,44 +82,6 @@ class UpgradeStatusContractTest(unittest.TestCase):
             self.assertEqual(rc, 0, err)
             self.assertEqual(report["status"], "done", report)
             self.assertEqual(report["current_format"], llmw.WIKI_FORMAT_VERSION)
-
-
-class LintPlanContractTest(unittest.TestCase):
-    def plan_for(self, d):
-        rc, report, err = run_wiki(d, "lint", "--check-version", "--apply")
-        self.assertEqual(rc, 0, err)
-        self.assertIsNotNone(report, "lint --apply --json 未输出 JSON")
-        return report["upgrade_plan"]
-
-    def test_fixtures_actions_carry_executable_fields(self):
-        """不合规 fixtures → plan.fixtures_actions[] 每条含 to_action / severity / rule_ref。"""
-        with tempfile.TemporaryDirectory() as d:
-            build_wiki(d)
-            scripts = Path(d) / "scripts" / "SCRIPTS.md"
-            text = scripts.read_text(encoding="utf-8")
-            scripts.write_text("---\ntitle: Scripts\n---\n\n" + text, encoding="utf-8")
-            plan = self.plan_for(d)
-            strip = [
-                a
-                for a in plan["fixtures_actions"]
-                if a["type"] == "fixtures-fix-strip-frontmatter"
-            ]
-            self.assertEqual(len(strip), 1, plan["fixtures_actions"])
-            action = strip[0]
-            self.assertIn("to_action", action)
-            self.assertIn("severity", action)
-            self.assertIn("rule_ref", action)
-
-    def test_agent_rules_no_retired_or_contradictory_entries(self):
-        with tempfile.TemporaryDirectory() as d:
-            build_wiki(d)
-            rules = "\n".join(self.plan_for(d)["agent_rules"])
-            self.assertNotIn("frontmatter-rename", rules)
-            self.assertNotIn("file-move", rules)
-            self.assertNotIn("不调 ingest / query / lint", rules)
-            # 版本钉 / 骨架走 upgrade --apply，不手改 byte-owned
-            self.assertIn("llmw wiki upgrade --apply", rules)
-            self.assertIn("byte-owned", rules)
 
 
 class DryRunVisibilityTest(unittest.TestCase):

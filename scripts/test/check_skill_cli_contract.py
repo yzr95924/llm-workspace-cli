@@ -51,8 +51,8 @@ SEVERITY_MENTION_RE = re.compile(
     r"`([a-z][a-z0-9]+(?:-[a-z0-9]+)+)`（\*{0,2}(?:error|warn|info)"
 )
 # 面 2b 裸 token 存在性：prose 反引号内全小写 kebab token（finding 名同形）必须能落到
-# 某命名空间——(a) findings 注册表 / (b) CLI 源码既有字面量（fixtures action、upgrade
-# action、ingest reason 等值域）/ (c) 下方示例数据白名单。防 rename 后 prose 裸名引用
+# 某命名空间——(a) findings 注册表 / (b) CLI 源码既有字面量（upgrade action、ingest
+# reason、fixture check id 等值域）/ (c) 下方示例数据白名单。防 rename 后 prose 裸名引用
 # 静默陈旧（镜像禁令只覆盖 severity 括注格式，管不到分支触发键 / 指针之外的裸引用）。
 KEBAB_TOKEN_RE = re.compile(r"`([a-z][a-z0-9]*(?:-[a-z0-9]+)+)`")
 # 非 CLI 命名空间白名单（token 不是对 CLI 代码真源的引用，无 rename 对账对象）：
@@ -73,7 +73,7 @@ AGENTS_SECTION_REF_RE = re.compile(r"AGENTS\.md[^\w\n]{0,6}§[0-9一二三四五
 TEMPLATE_BARE_SHORTHAND_RE = re.compile(
     r"(?:^|[\s<>/`])wiki\s+§[0-9一二三四五六七八九十]+"
 )
-# 面 8 rule_ref 格式闸：.py rule_ref 字段 / to_action / finding 消息指向 skill 文档必须
+# 面 8 rule_ref 格式闸：.py rule_ref 字段 / finding 消息指向 skill 文档必须
 # 带 .md 扩展名——否则面 3 的锚点/旧形态检测都匹配不到，等于死指针。regex 抓裸
 # basename 后跟 `§` / 「 / # 三种邻接（token 后无 `.md`）；负向先行 `(?!\.md)` 排除
 # 已带 .md 的正确形式。不抓散文 "SKILL 目录" / "SKILL scan"（后不跟这些符号）。
@@ -83,7 +83,7 @@ RULE_REF_BARE_RE = re.compile(
 )
 
 # 面 7a 的 .py 扫描域——只扫 llmw/**/*.py（排除 tests/）。tests/ 有 §N 形式的 test 输入
-# （详见 test_content_wiki_fixtures.py 的 template-no-outbound-refs 单测），必误报。
+# （详见 test_content_wiki_fixtures.py 的模板零出边引用单测），必误报。
 PY_CONTRACT = sorted(p for p in (REPO / "llmw").rglob("*.py") if "tests" not in p.parts)
 # 面 7b 模板 landmark（依赖清单）：skill 运行期依赖的模板锚点字符串；模板改了任一
 # landmark，gate 红，同 commit 必须同步 skill 引用。
@@ -139,13 +139,13 @@ MODULE_SYMBOL_RE = re.compile(
     r"`(llmw\.[^`\n]*|[A-Za-z_][A-Za-z0-9_]*\.[A-Za-z0-9_]*[A-Z][A-Za-z0-9_]*)`"
 )
 
-# 面 10 agent 可见指令文本禁内部引用：CLI 输出的执行指令（to_action / agent_rules /
-# note / rule_ref）只能引 (a) 命令名 (b) 输出自带字段 (c) 实例内可读路径——
+# 面 10 agent 可见指令文本禁内部引用：CLI 输出的执行指令（note / rule_ref /
+# expected / actual）只能引 (a) 命令名 (b) 输出自带字段 (c) 实例内可读路径——
 # agent 读不到 CLI 代码（单向约束），引包内实现 = 不可执行指令。
 # ast 键值配对 + 关键字实参精确取这 4 个键的值（递归 List / f-string），不用行窗口启发式。
 # 不扫 desc / argparse help（CLI 自述自身合法）；不扫 hint（错误诊断文本，安装完整性
-# 路径对用户排障合法；真执行指令应落 to_action / agent_rules）。
-AGENT_TEXT_KEYS = ("to_action", "agent_rules", "note", "rule_ref", "expected", "actual")
+# 路径对用户排障合法；真执行指令应落 note / rule_ref）。
+AGENT_TEXT_KEYS = ("note", "rule_ref", "expected", "actual")
 AGENT_TEXT_BAN_RE = re.compile(
     r"llmw\.[A-Za-z_][A-Za-z0-9_.]*"  # 包路径（llmw.content / llmw.content.render.x）
     r"|llmw/[A-Za-z0-9_./-]+"  # 包内路径（文件或目录）
@@ -211,7 +211,7 @@ def _iter_agent_texts(tree):
                 if kw.arg in AGENT_TEXT_KEYS:
                     for lineno, text in _walk(kw.value):
                         yield lineno, kw.arg, text
-        elif isinstance(node, ast.Assign):  # out["to_action"] = … 形式
+        elif isinstance(node, ast.Assign):  # out["note"] = … 形式
             for target in node.targets:
                 if isinstance(target, ast.Subscript):
                     key = _subscript_key(target)
@@ -224,10 +224,6 @@ TERMINAL_TOKENS = {
     "blocked_drift": ("upgrade-workflow.md",),
     "done_with_residue": ("upgrade-workflow.md",),
     "verify_failed": ("upgrade-workflow.md",),
-    "needs_upgrade": ("upgrade-workflow.md",),
-    "upgrade_plan": ("upgrade-workflow.md",),
-    "fixtures_actions": ("upgrade-workflow.md", "lint-workflow.md"),
-    "agent_rules": ("upgrade-workflow.md", "lint-workflow.md"),
     # 注：本表方向是**文档 → CLI**（文档提到才查 CLI 有无该字面量）；CLI 新增枚举值而
     # 文档未跟随时本表查不出（如 upgrade.py 的 `growth-graft-error`），该类漂移靠人工审计
     # drift 判定的唯一判据（CLI 只对 render / gitignore-block 的 diff 设门禁）

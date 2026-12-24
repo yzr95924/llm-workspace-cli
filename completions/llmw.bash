@@ -214,7 +214,7 @@ _llmw() {
                         COMPREPLY=($(compgen -W "--window-suffix= -y --yes $COMMON" -- "$cur"))
                         ;;
                     lint)
-                        COMPREPLY=($(compgen -W "--severity= --explain= --no-git --check-version --apply $COMMON" -- "$cur"))
+                        COMPREPLY=($(compgen -W "--severity= --explain= --no-git $COMMON" -- "$cur"))
                         ;;
                     check-fixtures)
                         COMPREPLY=($(compgen -W "--target-format= --list-rules $COMMON" -- "$cur"))
