@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs"
+import { existsSync, realpathSync } from "node:fs"
 import { basename, dirname, join, resolve } from "node:path"
 import { setTimeout as delay } from "node:timers/promises"
 import { isWikiHub, setupWikiHub } from "./hub.ts"
@@ -8,6 +8,7 @@ import {
   WIKI_MARKER,
   createSerialQueue,
   isRecord,
+  managedWikiFields,
   wikiPrefix,
 } from "./plugin-shared.ts"
 
@@ -63,19 +64,42 @@ function managedMetadata(session: SessionRecord): JsonRecord | null {
   return session.metadata[METADATA_KEY]
 }
 
+// Plugin instances are per-location while the event stream is server-wide: without
+// ownership filtering every instance reconciles every session and races on the same
+// non-atomic read-merge-write update. created/renamed belong to the instance at the
+// session's exact directory (Hub-created sessions carry metadata at birth); moved
+// goes to the exact instance when the new directory is inside a wiki, otherwise
+// only the original wiki instance clears the prefix and metadata
+function locationPath(directory: string): string {
+  try {
+    return realpathSync(directory)
+  } catch {
+    return resolve(directory)
+  }
+}
+
+function isOwnSession(ctx: PluginContext, session: SessionRecord): boolean {
+  const directory = session.location?.directory
+  if (!directory) {
+    return false
+  }
+  return locationPath(directory) === locationPath(ctx.location.directory)
+}
+
+function isOriginWikiLocation(ctx: PluginContext, session: SessionRecord): boolean {
+  const wikiRoot = managedMetadata(session)?.wikiRoot
+  return typeof wikiRoot === "string" && locationPath(wikiRoot) === locationPath(ctx.location.directory)
+}
+
 function previousPrefix(session: SessionRecord): string {
   const managed = managedMetadata(session)
   return typeof managed?.prefix === "string" ? managed.prefix : ""
 }
 
-function managedFields(wiki: WikiInfo): JsonRecord {
-  return { wiki: wiki.name, wikiRoot: wiki.root, prefix: wiki.prefix }
-}
-
 function mergeWikiMetadata(metadata: unknown, wiki: WikiInfo): JsonRecord {
   const current = isRecord(metadata) ? metadata : {}
   const managed = isRecord(current[METADATA_KEY]) ? current[METADATA_KEY] : {}
-  return { ...current, [METADATA_KEY]: { ...managed, ...managedFields(wiki) } }
+  return { ...current, [METADATA_KEY]: { ...managed, ...managedWikiFields(wiki.name, wiki.root) } }
 }
 
 function titleWithWikiPrefix(title: string, wiki: WikiInfo, previous: string): string {
@@ -134,11 +158,6 @@ function cleanupAfterMove(session: SessionRecord): SessionUpdate | null {
   return update
 }
 
-function updateForMovedSession(session: SessionRecord): (SessionUpdate & { wiki?: WikiInfo }) | null {
-  const wiki = findWiki(session.location?.directory)
-  return wiki ? wikiUpdateFor(session, wiki) : cleanupAfterMove(session)
-}
-
 async function writeUpdate(
   ctx: PluginContext,
   session: SessionRecord,
@@ -155,6 +174,9 @@ async function reconcileSession(
   eventTitle?: string,
 ): Promise<void> {
   const session = await ctx.session.get({ sessionID })
+  if (!isOwnSession(ctx, session)) {
+    return
+  }
   // Prefer the re-read title: a newer rename may have landed after this event
   const title = session.title || eventTitle
   const candidate = title ? { ...session, title } : session
@@ -170,7 +192,13 @@ async function reconcileSession(
 
 async function reconcileMovedSession(ctx: PluginContext, sessionID: string): Promise<void> {
   const session = await ctx.session.get({ sessionID })
-  const update = updateForMovedSession(session)
+  const wiki = findWiki(session.location?.directory)
+  let update: (SessionUpdate & { wiki?: WikiInfo }) | null
+  if (wiki) {
+    update = isOwnSession(ctx, session) ? wikiUpdateFor(session, wiki) : null
+  } else {
+    update = isOriginWikiLocation(ctx, session) ? cleanupAfterMove(session) : null
+  }
   if (update) {
     await writeUpdate(ctx, session, update)
   }
@@ -180,9 +208,16 @@ async function previewAllSessions(ctx: PluginContext): Promise<SyncPreview> {
   const preview: SyncPreview = { planned: 0, failed: 0, errors: [] }
   let cursor: string | undefined
   for (;;) {
-    const page = await ctx.session.list({ limit: 100, ...(cursor ? { cursor } : {}) })
+    const page = await ctx.session.list({
+      directory: ctx.location.directory,
+      limit: 100,
+      ...(cursor ? { cursor } : {}),
+    })
     for (const session of page.data) {
       try {
+        if (!isOwnSession(ctx, session)) {
+          continue
+        }
         const wiki = findWiki(session.location?.directory)
         if (wiki && wikiUpdateFor(session, wiki)) {
           preview.planned += 1

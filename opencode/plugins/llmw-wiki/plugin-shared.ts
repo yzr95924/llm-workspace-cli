@@ -13,6 +13,16 @@ export function wikiPrefix(name: string): string {
   return `[${name}] `
 }
 
+export type ManagedWikiFields = {
+  wiki: string
+  wikiRoot: string
+  prefix: string
+}
+
+export function managedWikiFields(name: string, root: string): ManagedWikiFields {
+  return { wiki: name, wikiRoot: root, prefix: wikiPrefix(name) }
+}
+
 export function isRecord(value: unknown): value is JsonRecord {
   return typeof value === "object" && value !== null && !Array.isArray(value)
 }

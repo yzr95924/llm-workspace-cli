@@ -364,16 +364,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     pw_id = wiki_sub.add_parser(
         "ingest-diff",
-        help="扫 raw/ 找需 LLM 关注的文件（untracked / stale-raw / log-only）",
+        help="扫 raw/ 找需 LLM 关注的文件（untracked / log-only）",
         parents=[common],
     )
     pw_id.add_argument(
         "--relative", action="store_true", help="输出相对 wiki 根而非 raw/"
-    )
-    pw_id.add_argument(
-        "--check-stale",
-        action="store_true",
-        help="额外检查已摄取文件：raw mtime 晚于 source 页 updated → 标记 stale-raw",
     )
 
     pw_pdf = wiki_sub.add_parser(
@@ -562,7 +557,6 @@ def _run_wiki_ingest_diff(root: Path, args) -> int:
         root,
         as_json=_flag(args, "json"),
         relative=args.relative,
-        check_stale=args.check_stale,
     )
 
 

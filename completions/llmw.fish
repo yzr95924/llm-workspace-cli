@@ -179,9 +179,8 @@ complete -c llmw -n "__llmw_subact wiki check-fixtures" -l list-rules         -d
 complete -c llmw -n "__llmw_subact wiki upgrade" -l apply   -d '落地（重渲染 byte-owned / 块替换 block-owned / 嫁接 header-owned）'
 complete -c llmw -n "__llmw_subact wiki upgrade" -l yes -s y -d '跳过 TTY 二次确认'
 
-# wiki ingest-diff（--relative / --check-stale bool）
+# wiki ingest-diff（--relative bool）
 complete -c llmw -n "__llmw_subact wiki ingest-diff" -l relative     -d '输出相对 wiki 根而非 raw/'
-complete -c llmw -n "__llmw_subact wiki ingest-diff" -l check-stale  -d '额外检查 source 页 updated 早于 raw mtime'
 
 # wiki import-pdf（source/slug free-form → B 类；converter/images 枚举）
 complete -c llmw -n "__llmw_subact wiki import-pdf" -a "--source=" -f -d 'PDF 本地路径或 http(s) URL'

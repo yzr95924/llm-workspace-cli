@@ -8,6 +8,10 @@ OpenCode V2 插件包：server 插件维护 wiki session 标题并提供 Wiki Hu
 ## 行为
 
 - 从 session 的 `location.directory` 向上查找最近的 `wiki_metadata.toml`，所在目录即 wiki 根。
+- 插件实例按 location 加载，事件流是 server 全量的：`session.created` / `session.renamed` 只由
+  session 所在目录的实例处理；`session.moved` 移入 wiki 时由新目录对应的实例处理，移出 wiki 时
+  由原所属 wiki location 的实例清理前缀与 metadata；重连预览也只检查本 location 的 session，
+  避免多实例并发写竞争。
 - 在 wiki location 的 `context` hook 注入轻提示：内容操作前加载 `yzr-llm-wiki-management` skill，
   并从 session 工作目录解析 wiki 根（不依赖 `LLM_WIKI_ROOT`）。
 - 前缀只包含 wiki 名，不包含 `main` 等客户端 suffix。
@@ -26,8 +30,10 @@ wiki location 的 skill 提示通过 `context` hook 动态注入 system prompt�
 - `metadata.llmw` 保存 `role="wiki-hub"` 和 `workspaceRoot`；现有标题同步和 `llmw-wiki-sync` 都跳过 Hub。
 - 专用提示词通过 session instruction entry `llmw-wiki-hub` 注入，只附着到 Hub；重载时内容不变则不重复写入。
 - `llmw_wiki_list` 复用 `llmw list --json` 读取注册表；`llmw_wiki_prepare` 复用 `llmw wiki show --json` 校验路径，并透传 `formatStatus` / `formatNotice` 提示 wiki format 与 CLI 不一致。
+- 两个工具只在 workspace 根 location 注册（Hub session 所在处）；子 wiki location 只确保 Hub session 存在。
 - 准备目标 session 时，没有可用会话才新建；只有一个时返回该会话；多个时返回最近的根目录、未归档会话供选择。
   明确 `createNew` 时直接新建，指定 `sessionID` 时只校验并返回，不自动发送 prompt。
+  新建 session 在创建时就写入标题前缀与 `metadata.llmw`，不依赖后续事件补写。
 - 两个工具只在 Hub 可见和可调用；插件执行时再次校验 session、metadata 和 workspace 目录。
 - 官方 OpenCode Mobile 会把 Hub 回复里的 sessionID 渲染成可点击的会话引用，点击即进入目标会话；也可以在
   Sessions 中按标题打开。不依赖 deep link、自动切换或任务代理。
@@ -80,6 +86,8 @@ llmw-wiki-sync --apply
 ## 当前边界
 
 - wiki 改名后，旧 session 的目录和 metadata 仍指向旧 wiki；需要后续接入 `llmw wiki rename` 的存量 reconciler。
+- session 移出 wiki 时，若原所属 wiki location 的实例未加载，前缀清理顺延到 `llmw-wiki-sync --apply`；
+  移入实例未加载的 wiki 时前缀更新同样顺延。
 - metadata 采用读取、合并、写回；OpenCode API 没有原子合并，其他客户端同时写同一 session 的 metadata 时应避免并发。
 - TUI 插件报告客户端当前状态，但不维护跨进程的 session 映射；标签缺失或格式无效时 CLI 显示
   `unreported`/`invalid`。报告是快照，可能过期，CLI 不从启动参数猜测。

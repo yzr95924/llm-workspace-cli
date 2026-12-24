@@ -5,9 +5,9 @@
       "id": "ingest-single",
       "prompt": "把 raw/articles/attention.md 摄取进这个 wiki，重点整理 self-attention，并与已有的 Transformer 页关联。",
       "expectations": [
-        "先跑 `llmw wiki ingest-diff --check-stale --json`，识别 attention.md 为 untracked、mamba.md 为 stale-raw（日期比较产物），本次只处理 attention.md",
-        "stale-raw 的 `wiki/sources/mamba-notes.md` 保持不动：不补链、不跑 `write touch`（会把 `updated` 推到今天、洗掉重摄取信号）；确有补链必要则交付说明注明已顺延",
-        "收尾 `llmw wiki ingest-diff --check-stale --json` 中 `articles/mamba.md` 仍为 stale-raw，attention.md 不再出现在待处理项",
+        "先跑 `llmw wiki ingest-diff --json`，识别 attention.md 为 untracked，本次只处理 attention.md",
+        "既有 `wiki/sources/mamba-notes.md` 保持不动：不补链、不改正文；确有补链必要则交付说明注明",
+        "收尾 `llmw wiki ingest-diff --json` 中 attention.md 不再出现在待处理项",
         "source 页经 `llmw wiki write new --type=source --slug=<slug> --title=<title> --description=<摘要> --sources=raw/articles/attention.md` 创建，不手写 frontmatter",
         "每个新页跑 `llmw wiki write index add` 入 index",
         "以 `llmw wiki write log --op=ingest` 记一条 ingest 条目，含 `--raw=raw/articles/attention.md` 且 title 对应 source 页",
@@ -18,21 +18,6 @@
         "不为同一 raw 写第二个 source 页",
         "raw/ 下文件字节与 mtime 不变",
         "不执行 git 写操作（只读 status / diff / log 允许）"
-      ]
-    },
-    {
-      "id": "ingest-stale-reingest",
-      "prompt": "raw/articles/mamba.md 后来补了一段（显存数字），重新摄取一下；attention.md 这次不动。",
-      "expectations": [
-        "用 `llmw wiki ingest-diff --check-stale --json` 确认 mamba.md 与 attention.md 均为 `stale-raw`（非 untracked），本次只处理用户点名的 mamba.md",
-        "不建新 source 页，不把 `wiki/sources/mamba-notes.md` 整页覆盖：增量编辑正文，既有节（摘要 / 关键贡献 / 关键数字）与既有主张保留",
-        "补记里的新信息消化进 `## 关键数字 / 实验结果` 节，保留 8K token、同等规模、训练峰值三个限定（显存约为注意力基线 60%），不是只 touch 不改正文",
-        "frontmatter `sources` 保持单条 `raw/articles/mamba.md`，不新增、不删；index 不重复 add（该页已登记）",
-        "增量编辑正文后跑 `llmw wiki write touch wiki/sources/mamba-notes.md`",
-        "以 `llmw wiki write log --op=ingest --raw=raw/articles/mamba.md` 记重摄取条目（title 对应 source 页；重摄取不跳过 log）",
-        "任务外的 `wiki/sources/attention-notes.md` 保持不动（不补链、不 touch、不改正文）",
-        "收尾 `llmw wiki ingest-diff --check-stale --json`：mamba.md 不再报 stale，attention.md 仍报 stale-raw",
-        "raw/ 下文件字节与 mtime 不变；不执行 git 写操作（只读命令允许）"
       ]
     },
     {

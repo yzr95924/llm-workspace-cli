@@ -16,6 +16,7 @@ import {
   WIKI_MARKER,
   createSerialQueue,
   isRecord,
+  managedWikiFields,
   wikiPrefix,
   type SerialQueue,
 } from "./plugin-shared.ts"
@@ -245,9 +246,14 @@ function preparedSession(status: string, session: SessionRecord, target: WikiTar
 }
 
 async function createTargetSession(target: WikiTarget): Promise<JsonRecord> {
+  // Metadata at birth: the wiki location may have no loaded plugin instance yet,
+  // so the created event cannot be relied on to attach ownership metadata
   const session = await target.ctx.session.create({
     title: `${wikiPrefix(target.wiki)}New session`,
     location: { directory: target.wikiRoot },
+    metadata: {
+      [METADATA_KEY]: managedWikiFields(target.wiki, target.wikiRoot),
+    },
   })
   return preparedSession(STATUS_CREATED, session, target)
 }
@@ -446,16 +452,34 @@ async function registerHubTools(
   })
 }
 
+function isWorkspaceRootLocation(directory: string, workspaceRoot: string): boolean {
+  try {
+    return realpathSync(directory) === workspaceRoot
+  } catch {
+    return false
+  }
+}
+
 export async function setupWikiHub(ctx: PluginContext): Promise<HubFeature> {
   const workspaceRoot = findWorkspace(ctx.location.directory)
   if (!workspaceRoot) {
     return { ready: Promise.resolve(), dispose: async () => {} }
   }
-  const queue = createSerialQueue()
   const ready = ensureWikiHub(ctx, workspaceRoot)
   void ready.catch((error) => {
     console.error(`[llmw-wiki] Hub setup failed: ${String(error)}`)
   })
+  // Hub tools are registered only at the workspace-root location (where the Hub
+  // session runs); sub-wiki locations just ensure the Hub session exists
+  if (!isWorkspaceRootLocation(ctx.location.directory, workspaceRoot)) {
+    return {
+      ready,
+      dispose: async () => {
+        await Promise.allSettled([ready])
+      },
+    }
+  }
+  const queue = createSerialQueue()
   const registration = await registerHubTools(ctx, workspaceRoot, queue.enqueue, ready)
   const hook = await ctx.session.hook("context", (event) => {
     if (event.sessionID === hubSessionID(workspaceRoot)) {

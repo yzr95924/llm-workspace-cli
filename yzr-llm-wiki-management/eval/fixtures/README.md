@@ -1,6 +1,6 @@
 # eval 夹具：语义覆盖 + 骨架现生成
 
-用例目录不是沙箱。5 个可构建夹具只存语义文件（raw / 内容页 / 少量配置），
+用例目录不是沙箱。4 个可构建夹具只存语义文件（raw / 内容页 / 少量配置），
 wiki 骨架由脚本现生成；纯骨架的版本变化不需要动语义夹具，内容页契约变化仍要
 同步夹具。
 
@@ -26,10 +26,7 @@ python3 scripts/test/build_wiki_eval.py <case-id> <sandbox>
 3. `write index add`（orphans 跳过；reviewed 页的 `✓ reviewed` 标识由该命令按
    frontmatter 派生）
 4. `write log --op=ingest`（按 source 页 `created` 排序）
-5. 追加 tags 生长段，并统一刷新 raw 文件 mtime
-
-stale 信号是日期比较产物：页 frontmatter `updated` 固定在过去，构建收尾统一
-刷新 raw mtime，恒晚于页，`ingest-diff --check-stale` 恒可复现。
+5. 追加 tags 生长段
 
 行为实跑前提（其余按 skill 维护流程的定性测试循环执行）：
 

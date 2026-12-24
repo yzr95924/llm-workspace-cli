@@ -164,7 +164,11 @@ def git_dirty_state(wiki_root: Path) -> Optional[bool]:
 
 
 def check_raw_immutable(wiki_root: Path, use_git: bool) -> List[str]:
-    """raw/ 是否有未提交改动（非 git 仓 / raw 未跟踪 → 跳过）。
+    """raw/ 的 tracked 文件是否有未提交改动（非 git 仓 / raw 未跟踪 → 跳过）
+
+    untracked 新文件（import-pdf / import-web 产物、用户新投入素材）不报——
+    它们归 ingest-diff 的 untracked 信号，agent 受 git 红线约束不能代为 commit，
+    若在此报 error 会卡死导入后的 lint 验收
 
     返回 (findings, skipped_reason)；skipped_reason 非空 = 跳过原因，由调用方展示。
     """
@@ -177,7 +181,7 @@ def check_raw_immutable(wiki_root: Path, use_git: bool) -> List[str]:
         return ([], "raw-immutable-skipped: 未启用 git（无 .git/），跳过 raw/ 不可变性检查")
     try:
         result = subprocess.run(
-            ["git", "status", "--porcelain", "raw/"],
+            ["git", "status", "--porcelain", "-uno", "raw/"],
             cwd=str(wiki_root),
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,

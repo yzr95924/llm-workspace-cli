@@ -17,6 +17,7 @@ from llmw.content.upgrade import (
     FORMAT_STATUS_UNPARSED,
     check_format_status,
 )
+from llmw.content.wiki_lint import is_git_repo
 from llmw.errors import (
     BackupFailed,
     InvalidConfigKey,
@@ -36,19 +37,29 @@ from llmw.workspace import store as ws_store
 from llmw.workspace.gitignore import ensure_workspace_gitignore
 
 
-def _print_git_hint(wiki_dir: Path) -> None:
+def _print_git_hint(wiki_dir: Path, workspace_root: Path) -> None:
     """git 红线：CLI 不碰 git——落盘后打印手动 hint（.gitkeep 已由 init_wiki 放好）。"""
     print(f"[llmw] wiki 已落盘为纯目录树: {wiki_dir}", file=sys.stdout)
-    print("[llmw] 若需 git 版本控制,请手动执行:", file=sys.stdout)
-    print(f"[llmw]   cd {wiki_dir}", file=sys.stdout)
-    print(
-        "[llmw]   git init && git symbolic-ref HEAD refs/heads/main",
-        file=sys.stdout,
-    )
-    print(
-        '[llmw]   git add . && git commit -m "Initial wiki scaffold"',
-        file=sys.stdout,
-    )
+    if is_git_repo(workspace_root):
+        # workspace 单仓：wiki 子目录内 git init 会造出嵌套仓（gitlink），破坏整仓推送
+        print(
+            "[llmw] workspace 已在 git 仓内，在 workspace 根纳入跟踪（勿在 wiki 子目录 git init）:",
+            file=sys.stdout,
+        )
+        print(f"[llmw]   cd {workspace_root}", file=sys.stdout)
+        print(f"[llmw]   git add {wiki_dir.name} workspace.toml", file=sys.stdout)
+        print(f'[llmw]   git commit -m "Add wiki {wiki_dir.name}"', file=sys.stdout)
+    else:
+        print("[llmw] 若需 git 版本控制,请手动执行:", file=sys.stdout)
+        print(f"[llmw]   cd {wiki_dir}", file=sys.stdout)
+        print(
+            "[llmw]   git init && git symbolic-ref HEAD refs/heads/main",
+            file=sys.stdout,
+        )
+        print(
+            '[llmw]   git add . && git commit -m "Initial wiki scaffold"',
+            file=sys.stdout,
+        )
     print(
         "[llmw] .gitkeep 占位文件已放入空目录;后续 raw/ 真实文件由你 `git add` 后纳入跟踪。",
         file=sys.stdout,
@@ -203,7 +214,7 @@ def add(
 
     print(f"[llmw] wiki 已创建: {name} ({wiki_dir})", file=sys.stdout)
     # git 红线：统一打印手动 hint（--git 为 vestigial flag）
-    _print_git_hint(wiki_dir)
+    _print_git_hint(wiki_dir, workspace_root)
     return wiki_dir
 
 

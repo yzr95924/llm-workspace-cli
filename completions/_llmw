@@ -305,7 +305,6 @@ _llmw_wiki() {
                 ingest-diff)
                     _arguments \
                         '--relative[输出相对 wiki 根而非 raw/]' \
-                        '--check-stale[额外检查 source 页 updated 早于 raw mtime]' \
                         "${COMMON_OPTS[@]}" && ret=0
                     ;;
                 import-pdf)

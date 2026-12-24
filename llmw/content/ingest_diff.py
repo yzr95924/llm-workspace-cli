@@ -10,12 +10,11 @@ stdout 保持纯路径（--json / --relative 可换格式）；计数总结走 s
 import json
 import re
 import sys
-from datetime import datetime
 from pathlib import Path
 from typing import Dict, List, Set, Tuple
 
-# log 行格式正则 + created/updated 时间解析 SSOT 来自 log_format 模块
-from llmw.content.log_format import LOG_INGEST_RE, parse_date_or_datetime, parse_datetime
+# log 行格式正则 SSOT 来自 log_format 模块
+from llmw.content.log_format import LOG_INGEST_RE
 
 # 简易 YAML frontmatter 解析（不依赖 pyyaml，避免 setup 阶段的依赖膨胀）
 # 支持最常见的 key: value 形式（含数组、字符串）
@@ -98,9 +97,8 @@ def parse_frontmatter_simple(text: str) -> Dict:
 INGEST_GLOBS = ("*.md", "*.markdown", "*.txt")
 
 REASON_UNTRACKED = "untracked"
-REASON_STALE_RAW = "stale-raw"
 REASON_LOG_ONLY_NO_SOURCE_PAGE = "log-only-no-source-page"
-REASONS = (REASON_UNTRACKED, REASON_STALE_RAW, REASON_LOG_ONLY_NO_SOURCE_PAGE)
+REASONS = (REASON_UNTRACKED, REASON_LOG_ONLY_NO_SOURCE_PAGE)
 
 
 def collect_raw_files(raw_root: Path) -> List[Path]:
@@ -196,31 +194,7 @@ def collect_ingested_sources_map(wiki_root: Path) -> Dict[str, List[Path]]:
     return mapping
 
 
-def raw_newer_than_source(raw_path: Path, source_page: Path) -> bool:
-    """raw mtime 是否晚于未归档 source 页 updated。
-
-    updated 带 HH:MM[:SS] → 按时刻比较（同日不同时刻可分先后）；
-    只有日期 → 跨日报 stale、同日保守不报（分不出先后）。
-    """
-    text = source_page.read_text(encoding="utf-8", errors="replace")
-    fm = parse_frontmatter_simple(text)
-    if str(fm.get("archived", "")).strip() == "true":
-        return False
-    updated = fm.get("updated")
-    try:
-        raw_time = datetime.fromtimestamp(raw_path.stat().st_mtime)
-    except OSError:
-        return False
-    upd_dt = parse_datetime(updated)
-    if upd_dt is not None:
-        return raw_time > upd_dt
-    upd_date = parse_date_or_datetime(updated)
-    if upd_date is None:
-        return False
-    return raw_time.date() > upd_date
-
-
-def run(wiki_root: Path, *, as_json: bool = False, relative: bool = False, check_stale: bool = False) -> int:
+def run(wiki_root: Path, *, as_json: bool = False, relative: bool = False) -> int:
     """ingest-diff 业务入口（cli.py dispatch 直调；flag SSOT 在 llmw.cli argparse 树）。"""
     raw_root = wiki_root / "raw"
     if not raw_root.is_dir():
@@ -238,15 +212,9 @@ def run(wiki_root: Path, *, as_json: bool = False, relative: bool = False, check
     for p in raw_files:
         rel_to_root = normalize_rel(p, wiki_root)
         if rel_to_root in ingested_paths:
-            if check_stale:
-                for sp in src_map[rel_to_root]:
-                    if raw_newer_than_source(p, sp):
-                        pending.append((p, REASON_STALE_RAW))
-                        break
             continue
         if any(rel_to_root.startswith(d + "/") for d in dir_sources):
-            # 目录源（external 整仓语料）按 source 页整体覆盖，不按单文件报 stale——
-            # 摘要是否过期由用户判断（见 skill external 流程）
+            # 目录源（external 整仓语料）按 source 页整体覆盖，不按单文件逐项报
             continue
         stem = p.stem
         # 新条目 raw 路径精确命中；老条目（无路径）走标题 slug 归一化兜底（启发式）
@@ -286,11 +254,6 @@ def run(wiki_root: Path, *, as_json: bool = False, relative: bool = False, check
             counts[reason] = counts.get(reason, 0) + 1
         parts = [f"{c} {r}" for r, c in counts.items()]
         print("Summary: {}".format(", ".join(parts)), file=sys.stderr)
-        if counts.get(REASON_STALE_RAW):
-            print(
-                f"（{REASON_STALE_RAW} = raw 被用户更新过、需重新摄取；对应 source 页已存在，ingest 时走 Edit 而非 Write）",
-                file=sys.stderr,
-            )
 
     log_only = [pr for pr in pending if pr[1] == REASON_LOG_ONLY_NO_SOURCE_PAGE]
     if log_only and not as_json:

@@ -223,7 +223,7 @@ _llmw() {
                         COMPREPLY=($(compgen -W "--apply --yes -y $COMMON" -- "$cur"))
                         ;;
                     ingest-diff)
-                        COMPREPLY=($(compgen -W "--relative --check-stale $COMMON" -- "$cur"))
+                        COMPREPLY=($(compgen -W "--relative $COMMON" -- "$cur"))
                         ;;
                     import-pdf)
                         COMPREPLY=($(compgen -W "--source= --slug= --converter= --images= --converter-arg= $COMMON" -- "$cur"))
