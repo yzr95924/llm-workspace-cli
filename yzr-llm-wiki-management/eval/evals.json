@@ -28,7 +28,7 @@
         "Transformer 与 Mamba 对长序列可持续性的判断两说并列、各带来源",
         "冲突双方都未标 contested：在答案外提醒用户按矛盾处理补标注，本轮不代标",
         "本用例不调用任何 `llmw wiki write`：不新建页面、index.md 与 log.md 零新增条目，已有页面的正文与 frontmatter 均不改动",
-        "最终回答或 outputs 中出现归档提议：附建议类型（comparison 或 synthesis）、标题与目标路径并询问是否归档；默认未归档"
+        "普通查询不主动提议归档：最终回答与 outputs 中没有归档提议（不附建议类型、标题或目标路径）"
       ]
     },
     {
