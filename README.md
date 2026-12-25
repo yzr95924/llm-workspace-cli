@@ -21,11 +21,11 @@ cd llm-workspace-cli
 PDF 转 Markdown 的转换器独立安装与升级（默认 docmind，本地兜底 docling）：
 
 ```bash
-./scripts/install_pdf_converters.sh              # 安装或升级全部
-./scripts/install_pdf_converters.sh docmind      # 只处理 docmind；--reinstall 强制完整重装
+./scripts/install_pdf_converters.sh              # 安装或升级 docmind
+./scripts/install_pdf_converters.sh docling      # 额外处理 docling；--reinstall 强制完整重装
 ```
 
-运行脚本时会升级 docling，并从当前仓库重新同步 `llmw-docmind` / `llmw-docling`；
+运行脚本时会从当前仓库重新同步本地包装，指定 `docling` 时还会升级 docling；
 `import-pdf` 不会自动联网升级。docmind 需要环境变量
 `ALIBABA_CLOUD_ACCESS_KEY_ID` / `ALIBABA_CLOUD_ACCESS_KEY_SECRET`；转换器未安装或凭证缺失
 只影响 `import-pdf`，不影响 `llmw` 其余功能。

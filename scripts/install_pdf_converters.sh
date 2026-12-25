@@ -8,7 +8,7 @@ targets=()
 
 usage() {
   echo "用法: $0 [docmind] [docling] [--reinstall]"
-  echo "  不带参数安装或升级全部转换器；--reinstall 强制完整重装"
+  echo "  不带参数只安装或升级 docmind；传 docling 才处理 docling；--reinstall 强制完整重装"
 }
 
 for arg in "$@"; do
@@ -20,7 +20,7 @@ for arg in "$@"; do
   esac
 done
 if [ "${#targets[@]}" -eq 0 ]; then
-  targets=(docmind docling)
+  targets=(docmind)
 fi
 
 if ! command -v uv >/dev/null 2>&1; then
