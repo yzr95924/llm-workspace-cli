@@ -96,8 +96,10 @@ def _is_url(source: str) -> bool:
 
 def _default_slug(source: str) -> str:
     path = urlsplit(source).path if _is_url(source) else source
-    stem = Path(unquote(path)).stem
-    return re.sub(r"[^a-z0-9]+", "-", stem.lower()).strip("-")
+    name = Path(unquote(path)).name
+    if name.lower().endswith(".pdf"):
+        name = name[:-4]
+    return re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
 
 
 def _download_pdf(url: str, destination: Path) -> None:

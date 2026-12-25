@@ -25,6 +25,7 @@ from llmw.fsutil import atomic_write
 _FRONTMATTER_RE = re.compile(r"^---\n(.*?)\n---\n?", re.DOTALL)
 _INDEX_ENTRY_RE = re.compile(r"^\s*-\s*\[([^\]]+)\]\(([^)]+)\)(.*)$")
 _SECTION_RE = re.compile(r"^##\s+(.+)$")
+_SUBSECTION_RE = re.compile(r"^#{3,6}\s+")
 _PLACEHOLDER_RE = re.compile(r"^_\s*（暂无内容）\s*_$")
 
 
@@ -177,6 +178,11 @@ def _index_entry_link(line):
     return m.group(2).strip() if m else None
 
 
+def _index_entry_title(line):
+    m = _INDEX_ENTRY_RE.match(line.rstrip("\r\n"))
+    return m.group(1).strip() if m else ""
+
+
 def _section_for_entry(lines, entry_line):
     """entry_line 所在 `## ` 段名（首个段头之前返 None）；按内容匹配定位。"""
     current = None
@@ -187,6 +193,18 @@ def _section_for_entry(lines, entry_line):
         if ln == entry_line:
             return current
     return None
+
+
+def _section_has_subsections(lines, section):
+    in_section = False
+    for ln in lines:
+        m = _SECTION_RE.match(ln.strip())
+        if m:
+            in_section = m.group(1).strip() == section
+            continue
+        if in_section and _SUBSECTION_RE.match(ln.strip()):
+            return True
+    return False
 
 
 def _split_section_body(section_lines):
@@ -268,7 +286,29 @@ def _add_index_entry(wiki_root, index_path, text, rel, link):
             and _section_for_entry(lines, existing[0]) == section
         ):
             return f"index 已存在指向 {link} 的条目且与 frontmatter 一致，跳过", 0
+        if (
+            len(existing) == 1
+            and _section_for_entry(lines, existing[0]) == section
+            and _index_entry_title(existing[0]) == title
+        ):
+            old_line = existing[0]
+            ending = old_line[len(old_line.rstrip("\r\n")) :]
+            new_lines = [entry + ending if ln == old_line else ln for ln in lines]
+            atomic_write(index_path, "".join(new_lines))
+            print(
+                f"已在 wiki/index.md `## {section}` 段原地刷新 {link} 条目",
+                file=sys.stderr,
+            )
+            return None, 0
         lines = [ln for ln in lines if _index_entry_link(ln) != link]
+
+    if _section_has_subsections(lines, section):
+        action = "更新对应小节中的既有条目" if existing else "加入对应小节"
+        return (
+            f"wiki/index.md `## {section}` 段含子小节（###），`write index` 无法确定位置，"
+            f"已拒绝写入；请手动{action}：{entry}",
+            1,
+        )
 
     new_lines = _insert_index_entry(lines, section, entry, title)
     if new_lines is None:
