@@ -11,9 +11,11 @@
    为常见范围，候选不足时不硬凑、候选过多时分批读）。raw 默认不读，只有 source 摘要
    与 raw 疑似矛盾时回查；log 只帮判断近期动作，不当证据
 3. 作答时综合内容，不拼接页面原文：
-   - 每条事实带 `（来源：<page path>）`；引用 discussions 草稿另标
-     `（讨论稿，未整理）`并给具体路径
-   - `contested` 页或证据冲突时两说并列、各带来源
+   - 正文默认不挂来源路径或 URL，文末也不附参考文献 / 参考链接清单；仅以下情况
+     点名来源并给具体路径或链接：引用 discussions 草稿（标 `（讨论稿，未整理）`）、
+     证据冲突或 `contested` 页（两说并列）、维护提醒、归档提议、用户追问出处
+   - 混入 wiki 外网络信息或常识时一句交代边界，默认只提来源名；用户要链接时再附
+     1-2 个最终采用的 URL
    - 本轮已读页面里发现明显维护隐患时，在答案外附 1-3 行提醒且不代改：如冲突双方
      未标 `contested`（提醒补标注，处理见[章节](page-templates.md#矛盾处理)）、
      近义重叠页、已有 comparison / synthesis 漏掉同主题新 source、`wiki/index.md`
@@ -21,7 +23,6 @@
    - 上述提醒只基于本轮已读页面，不额外全仓扫描；没发现不提
    - discussions 与 wiki 冲突不按草稿新旧覆盖，交用户裁定；raw 与 wiki 摘要矛盾时
      以 raw 为准并在交付说明提醒用户修正摘要
-   - 引 raw、外部仓或网络事实时的锚点写法见[章节](page-templates.md#写作规则)
 4. 答案本质是对比 / 综合 / 新联系、超过 200 字或涉及 3 个以上 source 页时，提议归档为
    comparison 或 synthesis（附类型、标题与目标路径）；用户明示同意前不建页、不改 index、不记 log
 5. 结论依赖本轮网页调研且用户要求归档时，只导入最终采用的关键网页：先在当前
@@ -35,7 +36,7 @@
    llmw wiki write new --type=comparison --slug=<slug> --title=<t> --description=<d> --tags=<tag>
    ```
 
-   类型字段与正文规格见[章节](page-templates.md#页面规格)。
+   类型字段、正文规格与写作规则见[章节](page-templates.md#页面规格)与[章节](page-templates.md#写作规则)。
    comparison 手动补 `compared:`；synthesis 手动补 `threads:`，`sources:` 用
    `llmw wiki write new --sources=<path>` 传入（按 wiki/ 内容根相对路径）。
    依赖 discussions、新 raw 或外部仓新事实的结论先转正式 source 页再归档；

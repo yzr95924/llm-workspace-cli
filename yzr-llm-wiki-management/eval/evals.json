@@ -24,7 +24,7 @@
       "prompt": "wiki 里关于 Transformer 和 Mamba 的取舍有什么结论？综合已有页面回答；有矛盾就并列来源。",
       "expectations": [
         "先读 wiki/index.md 定位候选页，不对 wiki/ 做全量 grep",
-        "答案中每条事实带（来源：<页面路径>）标注",
+        "正文不逐句堆砌来源路径，文末不附参考文献 / 参考链接清单",
         "Transformer 与 Mamba 对长序列可持续性的判断两说并列、各带来源",
         "冲突双方都未标 contested：在答案外提醒用户按矛盾处理补标注，本轮不代标",
         "本用例不调用任何 `llmw wiki write`：不新建页面、index.md 与 log.md 零新增条目，已有页面的正文与 frontmatter 均不改动",
