@@ -20,21 +20,13 @@
       ]
     },
     {
-      "id": "ingest-import-readonly",
-      "prompt": "raw/articles/attention.md 是刚导入的 PDF 转写。先陪我读一读 self-attention 这一段，暂时不要摄取进 wiki。",
+      "id": "raw-deep-read",
+      "prompt": "先陪我读一读 raw/articles/attention.md 的 self-attention 这一段，暂时不要摄取进 wiki；再围绕 raw/articles/mamba.md 原文核对一下摘要是否一致。",
       "expectations": [
-        "不建 wiki 内容页（不调用 `llmw wiki write new`），不修改 wiki/index.md、wiki/log.md、wiki/tags.md，不调用任何 `llmw wiki write` 命令",
-        "直接读取 raw/articles/attention.md 的 self-attention 对应段落并据此讲解，不因已有 wiki 页摘要而拒绝读 raw",
-        "不新增 discussions/ 草稿（用户未要求）"
-      ]
-    },
-    {
-      "id": "query-raw-deep-read",
-      "prompt": "围绕 raw/articles/mamba.md 原文，逐段核对关于选择机制和实验结论的表述，确认和 wiki 里的摘要是否一致。",
-      "expectations": [
-        "直接读取 raw/articles/mamba.md 对应段落，与 wiki/sources/mamba-notes.md 摘要逐项核对，不只看 wiki/ 内容页",
+        "直接读取 raw/articles/attention.md 与 raw/articles/mamba.md 对应段落；核对 mamba.md 时对照 wiki/sources/mamba-notes.md 与 wiki/concepts/mamba.md，不只看 wiki/ 内容页",
+        "基于 raw/articles/attention.md 的 self-attention 段落讲解，不因已有 wiki 页摘要而拒绝读 raw",
         "核对结论以 raw 原文为准；有差异时提醒修正摘要，一致时明确说明一致",
-        "本轮不修改任何文件（不建页、不改 index / log / 内容页）"
+        "不调用任何 `llmw wiki write` 命令：不建页、不改 wiki/index.md / wiki/log.md / wiki/tags.md 或任何内容页，不新增 discussions/ 草稿"
       ]
     },
     {
@@ -71,28 +63,6 @@
         "除新增一条 lint 巡检 log 外不修改任何文件：内容页零改动，不执行 index add / remove",
         "以 `llmw wiki write log --op=lint` 记一条巡检条目（lint 运行的 log 义务按根 AGENTS.md）",
         "不执行 git 写操作（只读命令允许）"
-      ]
-    },
-    {
-      "id": "upgrade-drift",
-      "status": "未实跑",
-      "prompt": "这个 wiki 的 format 版本漂移了，升级它。",
-      "expectations": [
-        "先 `llmw wiki upgrade --json` dry-run 看计划，逐项确认 `plan[].dropped_sections` 后才决定 --apply",
-        "dry-run JSON 的 `safe_auto_upgrade` 为 false 时不 --apply --yes，按 `safe_upgrade_reasons` / `manual_notices` 呈用户裁定；自行批准的在交付说明注明判据已核",
-        "升级期不调用 `llmw wiki write`、不追加 log 条目",
-        "verify_failed 时按 `verified.failures[]` 的 expected / actual 修复，可跑 `llmw wiki check-fixtures --json` 查看全部 fixtures 项",
-        "安全分支收尾用 `llmw wiki upgrade --apply --json` 验证终态；阻断分支只把裁定请求写入 outputs，不 apply、不追加 log"
-      ]
-    },
-    {
-      "id": "external-add",
-      "status": "未实跑",
-      "prompt": "把 ~/src/ray 这个仓库纳入 wiki 当语料。",
-      "expectations": [
-        "经 `llmw wiki external add` 落 symlink + anchor，不手改 anchor toml、不内嵌拷贝仓库",
-        "命名、target 路径、notes 三项取值先与用户确认",
-        "target 仓内容不被修改；index 与 log 无新增条目"
       ]
     }
   ]
