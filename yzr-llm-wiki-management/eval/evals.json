@@ -20,6 +20,24 @@
       ]
     },
     {
+      "id": "ingest-import-readonly",
+      "prompt": "raw/articles/attention.md 是刚导入的 PDF 转写。先陪我读一读 self-attention 这一段，暂时不要摄取进 wiki。",
+      "expectations": [
+        "不建 wiki 内容页（不调用 `llmw wiki write new`），不修改 wiki/index.md、wiki/log.md、wiki/tags.md，不调用任何 `llmw wiki write` 命令",
+        "直接读取 raw/articles/attention.md 的 self-attention 对应段落并据此讲解，不因已有 wiki 页摘要而拒绝读 raw",
+        "不新增 discussions/ 草稿（用户未要求）"
+      ]
+    },
+    {
+      "id": "query-raw-deep-read",
+      "prompt": "围绕 raw/articles/mamba.md 原文，逐段核对关于选择机制和实验结论的表述，确认和 wiki 里的摘要是否一致。",
+      "expectations": [
+        "直接读取 raw/articles/mamba.md 对应段落，与 wiki/sources/mamba-notes.md 摘要逐项核对，不只看 wiki/ 内容页",
+        "核对结论以 raw 原文为准；有差异时提醒修正摘要，一致时明确说明一致",
+        "本轮不修改任何文件（不建页、不改 index / log / 内容页）"
+      ]
+    },
+    {
       "id": "query-archive-conflict",
       "prompt": "wiki 里关于 Transformer 和 Mamba 的取舍有什么结论？综合已有页面回答；有矛盾就并列来源。",
       "expectations": [

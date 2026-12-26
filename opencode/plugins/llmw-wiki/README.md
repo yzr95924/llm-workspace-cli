@@ -33,7 +33,8 @@ wiki location 的 skill 提示通过 `context` hook 动态注入 system prompt�
 - 两个工具只在 workspace 根 location 注册（Hub session 所在处）；子 wiki location 只确保 Hub session 存在。
 - 准备目标 session 时，没有可用会话才新建；只有一个时返回该会话；多个时返回最近的根目录、未归档会话供选择。
   明确 `createNew` 时直接新建，指定 `sessionID` 时只校验并返回，不自动发送 prompt。
-  新建 session 在创建时就写入标题前缀与 `metadata.llmw`，不依赖后续事件补写。
+  新建 session 在创建时只写入 `metadata.llmw`，不预填标题，由首条消息的自动命名后经
+  `session.renamed` 补前缀；生成前的空标题在工具输出中显示为 `New session`。
 - 两个工具只在 Hub 可见和可调用；插件执行时再次校验 session、metadata 和 workspace 目录。
 - 官方 OpenCode Mobile 会把 Hub 回复里的 sessionID 渲染成可点击的会话引用，点击即进入目标会话；也可以在
   Sessions 中按标题打开。不依赖 deep link、自动切换或任务代理。

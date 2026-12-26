@@ -17,7 +17,6 @@ import {
   createSerialQueue,
   isRecord,
   managedWikiFields,
-  wikiPrefix,
   type SerialQueue,
 } from "./plugin-shared.ts"
 
@@ -225,7 +224,7 @@ function sessionSummary(session: SessionRecord, target: WikiTarget): JsonRecord 
   return {
     wiki: target.wiki,
     sessionID: session.id,
-    title: session.title || session.id,
+    title: session.title || "New session",
     directory: target.wikiRoot,
   }
 }
@@ -249,7 +248,6 @@ async function createTargetSession(target: WikiTarget): Promise<JsonRecord> {
   // Metadata at birth: the wiki location may have no loaded plugin instance yet,
   // so the created event cannot be relied on to attach ownership metadata
   const session = await target.ctx.session.create({
-    title: `${wikiPrefix(target.wiki)}New session`,
     location: { directory: target.wikiRoot },
     metadata: {
       [METADATA_KEY]: managedWikiFields(target.wiki, target.wikiRoot),

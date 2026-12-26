@@ -27,8 +27,9 @@ source 页，跨主题才拆。
 2. 正文行内数学更需要准确时加 `--converter-arg=--vlm`（docmind 增强链路，更慢更贵）；
    需要图片落地时加 `--images=keep`（默认 `--images=placeholder`，图片只留占位符）
 3. 产物为 `raw/articles/<slug>.md`：正文可能带页锚点（转换器提供时）；来源、哈希、
-   `converter`、`converter_version` 与转换器给出的 frontmatter 字段记录在 frontmatter，
-   导入后按普通 raw Markdown 走本流程
+   `converter`、`converter_version` 与转换器给出的 frontmatter 字段记录在 frontmatter。
+   用户只要求导入或先读原文、暂未要求摄取时，停在导入完成，不建页、不改 index / log；
+   明确要求摄取时再按普通 raw Markdown 走本流程
 4. 转换器未安装 / 凭证缺失 / 接口失败时命令报错，不得静默降级。改用
    `--converter=docling` 走本地转换前，必须先告知用户失败原因与降级损失（会丢公式与图片）
    并取得明确确认；未经确认不得自行降级。确认后须在交付说明里写明使用了降级转换
