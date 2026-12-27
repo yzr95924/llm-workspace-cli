@@ -82,6 +82,7 @@ type WikiTarget = {
 
 type HubFeature = {
   ready: Promise<void>
+  handleDeleted(sessionID: string): Promise<void>
   dispose(): Promise<void>
 }
 
@@ -461,7 +462,7 @@ function isWorkspaceRootLocation(directory: string, workspaceRoot: string): bool
 export async function setupWikiHub(ctx: PluginContext): Promise<HubFeature> {
   const workspaceRoot = findWorkspace(ctx.location.directory)
   if (!workspaceRoot) {
-    return { ready: Promise.resolve(), dispose: async () => {} }
+    return { ready: Promise.resolve(), handleDeleted: async () => {}, dispose: async () => {} }
   }
   const ready = ensureWikiHub(ctx, workspaceRoot)
   void ready.catch((error) => {
@@ -472,15 +473,17 @@ export async function setupWikiHub(ctx: PluginContext): Promise<HubFeature> {
   if (!isWorkspaceRootLocation(ctx.location.directory, workspaceRoot)) {
     return {
       ready,
+      handleDeleted: async () => {},
       dispose: async () => {
         await Promise.allSettled([ready])
       },
     }
   }
+  const hubID = hubSessionID(workspaceRoot)
   const queue = createSerialQueue()
   const registration = await registerHubTools(ctx, workspaceRoot, queue.enqueue, ready)
   const hook = await ctx.session.hook("context", (event) => {
-    if (event.sessionID === hubSessionID(workspaceRoot)) {
+    if (event.sessionID === hubID) {
       return
     }
     delete event.tools[LIST_TOOL_ID]
@@ -488,6 +491,11 @@ export async function setupWikiHub(ctx: PluginContext): Promise<HubFeature> {
   })
   return {
     ready,
+    handleDeleted: async (sessionID: string) => {
+      if (sessionID === hubID) {
+        await ensureWikiHub(ctx, workspaceRoot)
+      }
+    },
     dispose: async () => {
       await Promise.allSettled([ready])
       const results = await Promise.allSettled([registration.dispose(), hook.dispose()])

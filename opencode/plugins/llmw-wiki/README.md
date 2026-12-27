@@ -28,8 +28,11 @@ wiki location 的 skill 提示通过 `context` hook 动态注入 system prompt�
 - 在 llmw workspace 的 location 加载时，按 workspace 规范化路径派生固定 session ID，确保一个
   `Wiki Hub — <workspace目录名>` session，目录固定为 workspace 根；同 ID 已存在时先校验归属，不接管其他 session。
 - `metadata.llmw` 保存 `role="wiki-hub"` 和 `workspaceRoot`；现有标题同步和 `llmw-wiki-sync` 都跳过 Hub。
+- workspace 根 location 已加载时，删除 Hub 会按固定 ID 重建一个空 Hub 并恢复 instruction，即“删除即重置”；
+  旧消息不会恢复。根 location 未加载时不保证立即重建，后续 workspace 内插件加载时仍会按上述逻辑确保 Hub 存在。
 - 专用提示词通过 session instruction entry `llmw-wiki-hub` 注入，只附着到 Hub；重载时内容不变则不重复写入。
-- `llmw_wiki_list` 复用 `llmw list --json` 读取注册表；`llmw_wiki_prepare` 复用 `llmw wiki show --json` 校验路径，并透传 `formatStatus` / `formatNotice` 提示 wiki format 与 CLI 不一致。
+- `llmw_wiki_list` 复用 `llmw list --json` 读取注册表；`llmw_wiki_prepare` 复用 `llmw wiki show --json` 校验路径，
+  并透传 `formatStatus` / `formatNotice` 提示 wiki format 与 CLI 不一致。
 - 两个工具只在 workspace 根 location 注册（Hub session 所在处）；子 wiki location 只确保 Hub session 存在。
 - 准备目标 session 时，没有可用会话才新建；只有一个时返回该会话；多个时返回最近的根目录、未归档会话供选择。
   明确 `createNew` 时直接新建，指定 `sessionID` 时只校验并返回，不自动发送 prompt。
@@ -40,8 +43,8 @@ wiki location 的 skill 提示通过 `context` hook 动态注入 system prompt�
   Sessions 中按标题打开。不依赖 deep link、自动切换或任务代理。
 
 插件依赖 OpenCode server 的 `PATH` 能找到 `llmw`。首次使用前需加载一次 workspace 内的 location（例如运行
-`wiki enter` 或在 Mobile 打开已有 wiki session）；仅启动 server 不会提前创建 Hub。用户删除 Hub 后，下一次
-插件重载会重新创建。
+`wiki enter` 或在 Mobile 打开已有 wiki session）；仅启动 server 不会提前创建 Hub。根 location 未加载时删除
+Hub，需后续重新加载 workspace 内插件才能恢复。
 
 ## TUI 客户端报告
 

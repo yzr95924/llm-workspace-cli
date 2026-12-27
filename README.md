@@ -65,7 +65,8 @@ llmw wiki --name=llm-systems enter
 
 通过 `wiki enter` 启动时，OpenCode 的 tabs 按 wiki 目录分开。来自 wiki 的会话标题会自动带上
 `[wiki名]` 前缀。首次加载 workspace 后会创建一个 Wiki Hub 会话，用来列出 wiki 并打开目标会话。
-在 OpenCode Mobile 中，也可以点击 Hub 返回的会话链接进入。已有会话标题不会自动改写，
+在 OpenCode Mobile 中，也可以点击 Hub 返回的会话链接进入。workspace 根 location 已加载时，删除
+Hub 会重置为一个新的空 Hub；未加载时需等后续插件加载恢复。已有会话标题不会自动改写，
 可用 `llmw-wiki-sync` 预览，确认后加 `--apply` 回写。更多细节见[插件说明](opencode/plugins/llmw-wiki/README.md)。
 
 ### 版本不一致时

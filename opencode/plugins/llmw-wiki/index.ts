@@ -14,7 +14,7 @@ import {
 
 const ID = "llmw-wiki"
 const RESYNC_DELAY_MS = 1000
-const EVENT_TYPES = ["session.created", "session.renamed", "session.moved"]
+const EVENT_TYPES = ["session.created", "session.renamed", "session.moved", "session.deleted"]
 const MANAGED_KEYS = ["wiki", "wikiRoot", "prefix"] as const
 const WIKI_SKILL_PROMPT =
   "Wiki workspace reminder: this session is inside an llmw wiki. Before any wiki query, archive, " +
@@ -248,7 +248,11 @@ async function reportMissedSessions(ctx: PluginContext): Promise<void> {
   }
 }
 
-async function consumeEvents(ctx: PluginContext, signal: AbortSignal): Promise<void> {
+async function consumeEvents(
+  ctx: PluginContext,
+  signal: AbortSignal,
+  onSessionDeleted: (sessionID: string) => Promise<void>,
+): Promise<void> {
   const queue = createSerialQueue()
   while (!signal.aborted) {
     try {
@@ -258,13 +262,15 @@ async function consumeEvents(ctx: PluginContext, signal: AbortSignal): Promise<v
           continue
         }
         try {
-          if (event.type === "session.moved") {
+          if (event.type === "session.deleted") {
+            await queue.enqueue(() => onSessionDeleted(sessionID))
+          } else if (event.type === "session.moved") {
             await queue.enqueue(() => reconcileMovedSession(ctx, sessionID))
           } else {
             await queue.enqueue(() => reconcileSession(ctx, sessionID, event.data?.title))
           }
         } catch (error) {
-          console.error(`[llmw-wiki] reconcile failed session=${sessionID}: ${String(error)}`)
+          console.error(`[llmw-wiki] event handling failed type=${event.type} session=${sessionID}: ${String(error)}`)
         }
       }
     } catch (error) {
@@ -292,12 +298,14 @@ export default {
   id: ID,
   async setup(ctx: PluginContext) {
     const controller = new AbortController()
-    const events = consumeEvents(ctx, controller.signal).catch((error) => {
+    let onSessionDeleted: (sessionID: string) => Promise<void> = async () => {}
+    const events = consumeEvents(ctx, controller.signal, (sessionID) => onSessionDeleted(sessionID)).catch((error) => {
       console.error(`[llmw-wiki] event loop stopped: ${String(error)}`)
     })
     let disposeHub = async () => {}
     try {
       const hub = await setupWikiHub(ctx)
+      onSessionDeleted = hub.handleDeleted
       disposeHub = hub.dispose
     } catch (error) {
       // Keep title sync running when the Hub cannot register: only the llmw_wiki tools are lost.
