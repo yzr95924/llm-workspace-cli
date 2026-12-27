@@ -3,8 +3,8 @@
 本仓三件套：`llmw/`（CLI，管理 wiki 注册表与 OpenCode tmux 前端）、
 `yzr-llm-wiki-management/`（SKILL，纯 markdown，同仓分发）与 `opencode/plugins/llmw-wiki/`
 （OpenCode server 插件 + TUI 客户端报告 + 存量同步命令）。CLI 只管元数据、tmux 前端及显式的
-OpenCode 查询/中断适配；wiki 内容的语义判断归 session 内的 skill / agent。命令面文档真源 = `README.md`
-（受 CI gate 校验；本文件不在 gate 扫描域，勿把命令表复制进来）。
+OpenCode 查询/中断适配；wiki 内容的语义判断归 session 内的 skill / agent。命令写法以 CLI 的
+`--help` 为准（由 `llmw.cli.build_parser()` 生成）；`README.md` 只保留入门说明，不维护完整命令表。
 
 ## 常用命令
 
@@ -72,9 +72,10 @@ python3 -m llmw --help                            # 免安装直接跑 CLI
 
 - **Python 3.12 / 3.14 兼容是硬约束**：CI 矩阵 py3.12 + py3.14（官方容器）+ 全子模块
   import smoke。pytest 钉 `>=8,<9`。
-- PDF 转 Markdown 走外部转换器命令（默认 `llmw-docmind`，本地兜底 `llmw-docling`；契约见 README，
-  安装 `scripts/install_pdf_converters.sh`）；`llmw` 环境零第三方依赖，CI 不装转换器；
-  `tools/` 下的转换器是独立可安装包，不进 `llmw` 包 import 面。
+- PDF 转 Markdown 走外部转换器命令（默认 `llmw-docmind`，本地兜底 `llmw-docling`；
+  转换器契约见 `llmw/content/pdf_import.py`，安装 `scripts/install_pdf_converters.sh`）；
+  `llmw` 环境零第三方依赖，CI 不装转换器；`tools/` 下的转换器是独立可安装包，
+  不进 `llmw` 包 import 面。
 - ruff 双配置并存是刻意的：根 = 默认规则（E4/E7/E9/F）+ target py312；
   `llmw/content/ruff.toml` 局部覆盖 = 120 行宽 + E/W/F/I/B/UP（约 6500 行既有代码，
   不 reflow；typing.List/Dict/Optional 旧风格保留，见该文件 ignore 注释）。

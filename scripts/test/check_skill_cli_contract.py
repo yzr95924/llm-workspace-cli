@@ -29,12 +29,10 @@ TEMPLATES = CONTENT / "templates"
 # skill prose，不受命令面 / 锚点 / 裸 semver 契约约束。
 SKILL_MDS = sorted([p for p in WIKI_SKILL.rglob("*.md") if "eval" not in p.parts])
 
-# 面 1（命令 + 风格 + 跨行）扫全仓命令面。有意排除 tests/（可执行测试自带 loud
-# failure）。templates 既含 byte-owned
-# 模板 md 也含内容 fixtures（都含 llmw 命令）。
-CONTRACT_MDS = sorted(
-    set(SKILL_MDS) | set(TEMPLATES.rglob("*.md")) | {REPO / "README.md"}
-)
+# 面 1（命令 + 风格 + 跨行）扫 skill 与模板的命令面；README 只保留入门示例，不维护
+# 命令表，不在此列。有意排除 tests/（可执行测试自带 loud failure）。templates 既含
+# byte-owned 模板 md 也含内容 fixtures（都含 llmw 命令）。
+CONTRACT_MDS = sorted(set(SKILL_MDS) | set(TEMPLATES.rglob("*.md")))
 
 FENCE_RE = re.compile(r"```[a-zA-Z]*\n(.*?)```", re.DOTALL)
 INLINE_CMD_RE = re.compile(r"`(llmw(?!-)[^`\n]*)`")
@@ -335,7 +333,7 @@ def validate_cmd(tokens, root):
         if not t:
             i += 1
             continue
-        # README 风格的"或"写法：`[--X\|-Y]` / `[A|B]` ——按 `|` 拆开分别校验
+        # 命令"或"写法：`[--X\|-Y]` / `[A|B]`（如 `add|remove`）——按 `|` 拆开分别校验
         if "|" in t:
             alts = re.split(r"\\?\|", t)
             for alt in alts:
