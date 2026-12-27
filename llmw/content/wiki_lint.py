@@ -1028,6 +1028,66 @@ def check_related_links(wiki_root: Path) -> List[str]:
     return findings
 
 
+def _iter_content_root_links(wiki_root: Path, fm: dict):
+    """yield (字段名, wiki/ 内路径)，取内容根相对字段 related / compared / synthesis sources。"""
+    fields = ["related", "compared"]
+    if str(fm.get("type", "")).strip() == "synthesis":
+        fields.append("sources")
+    for field_name in fields:
+        items = fm.get(field_name, [])
+        items = items if isinstance(items, list) else []
+        for item in items:
+            if not isinstance(item, str) or is_external_url(item):
+                continue
+            parts = _lexical_parts(item)
+            if parts is not None:
+                yield field_name, wiki_root / "wiki" / "/".join(parts)
+
+
+def _page_link_targets(page: Path, wiki_root: Path, text: str) -> Set[Path]:
+    """一页内指向其他页的目标路径集合（正文链接 + frontmatter 关联字段，不含自链）。"""
+    targets = set()  # type: Set[Path]
+    body = strip_code_regions(_strip_frontmatter_body(text))
+    for m in MD_LINK_RE.finditer(body):
+        target = resolve_link(page, m.group(2))
+        if target is not None:
+            targets.add(target)
+    fm = parse_frontmatter_simple(text)
+    contras = fm.get("contradictions", [])
+    contras = contras if isinstance(contras, list) else []
+    for item in contras:
+        if not isinstance(item, str) or is_external_url(item):
+            continue
+        target = resolve_link(page, item)
+        if target is not None:
+            targets.add(target)
+    for _, target in _iter_content_root_links(wiki_root, fm):
+        targets.add(target.resolve())
+    targets.discard(page.resolve())
+    return targets
+
+
+def check_unreferenced_pages(wiki_root: Path) -> List[str]:
+    """entity / concept 页在未归档内容页中 0 入链提示（index / log 与自链不计）。"""
+    pages = find_md_files(wiki_root)
+    incoming = set()  # type: Set[Path]
+    for sub in WIKI_SUBDIRS:
+        for page in pages[sub]:
+            if page.is_file():
+                text = page.read_text(encoding="utf-8", errors="replace")
+                incoming.update(_page_link_targets(page, wiki_root, text))
+    findings = []  # type: List[str]
+    for sub in (TYPE_TO_DIR["entity"], TYPE_TO_DIR["concept"]):
+        for page in pages[sub]:
+            if page.is_file() and page.resolve() not in incoming:
+                rel = page.relative_to(wiki_root).as_posix()
+                findings.append(
+                    f"unreferenced-page: {rel} 未被其他未归档内容页引用（index / log 与自链不计）——"
+                    f"核对补交叉引用或归档退役"
+                )
+    return findings
+
+
 def check_archived_in_index(wiki_root: Path) -> List[str]:
     """归档页不得留在 wiki/index.md（query 检索时不应返回退役结论）。"""
     findings = []
@@ -1059,27 +1119,13 @@ def check_archived_page_references(wiki_root: Path) -> List[str]:
             text = p.read_text(encoding="utf-8", errors="replace")
             fm = parse_frontmatter_simple(text)
             rel = p.relative_to(wiki_root).as_posix()
-            page_type = str(fm.get("type", "")).strip()
-            fields = ["related", "compared"]
-            if page_type == "synthesis":
-                fields.append("sources")
-            for field_name in fields:
-                items = fm.get(field_name, [])
-                if not isinstance(items, list) or not items:
-                    continue
-                for item in items:
-                    if not isinstance(item, str) or is_external_url(item):
-                        continue
-                    parts = _lexical_parts(item)
-                    if parts is None:
-                        continue
-                    target = wiki_root / "wiki" / "/".join(parts)
-                    if target.is_file() and _is_archived_page(target):
-                        target_rel = target.relative_to(wiki_root).as_posix()
-                        findings.append(
-                            f"archived-page-referenced: {rel} `{field_name}` 引用归档页 {target_rel}——"
-                            f"改指向替代页或移除引用"
-                        )
+            for field_name, target in _iter_content_root_links(wiki_root, fm):
+                if target.is_file() and _is_archived_page(target):
+                    target_rel = target.relative_to(wiki_root).as_posix()
+                    findings.append(
+                        f"archived-page-referenced: {rel} `{field_name}` 引用归档页 {target_rel}——"
+                        f"改指向替代页或移除引用"
+                    )
     return findings
 
 
@@ -1242,6 +1288,7 @@ def run(
     all_findings.extend(check_page_size(wiki_root))
     all_findings.extend(check_quality_signals(wiki_root))
     all_findings.extend(check_related_links(wiki_root))
+    all_findings.extend(check_unreferenced_pages(wiki_root))
 
     # 归档页仍在 index 检查（find_md_files 排除了归档页，index 条目仍在）
     all_findings.extend(check_archived_in_index(wiki_root))

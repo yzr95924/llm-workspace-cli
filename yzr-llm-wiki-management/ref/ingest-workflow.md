@@ -11,8 +11,8 @@ source 页，跨主题才拆。
    PDF、图片等非文本素材只有用户点名或另有清单时才逐个处理（新 PDF / 网页参考
    走下方导入流程）
 3. 少于 3 份逐份处理；3 份及以上批处理；超过 20 份先按主题聚类，问用户先处理哪一簇
-4. 单篇或少量文件且用户未给方向时，先确认主题、重点 entity 和须保留的要点；用户已给
-   方向则直接执行
+4. 单篇或少量文件且用户未给方向时，先确认主题、关注要点，以及是否需要额外单独建
+   entity / concept 页（未明确建页要求时仅记录关注要点）；用户已给方向则直接执行
 5. 新建页时先读 `wiki/tags.md` 选择既有 tag 或新增；新 tag 直接追加白名单，无需询问
 
 ## PDF 转 Markdown
@@ -72,9 +72,9 @@ source 页，跨主题才拆。
    llmw wiki write new --type=source --slug=<s> --title=<t> --sources=raw/<p> --description=<d> --tags=<g>
    ```
 
-4. 发现矛盾走[章节](page-templates.md#矛盾处理)；entity / concept 先搜索既有页，能追加
-   参考来源就不新建，建页与追加阈值见
-   [章节](page-templates.md#生命周期与归档)
+4. 发现矛盾走[章节](page-templates.md#矛盾处理)；entity / concept 先搜索既有页，优先
+   复用与追加已有页，新建严格按[章节](page-templates.md#生命周期与归档)门槛执行，
+   不把单份资料的子机制顺手拆成新页
 5. 新建 entity / concept 页后回看既有 source 页，补上应指向新页的交叉引用
 6. 改完按[章节](#收尾)执行
 

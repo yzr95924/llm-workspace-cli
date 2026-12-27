@@ -93,8 +93,10 @@ frontmatter 只支持单行 `key: value`、inline 数组 `[a, b]`、`- item` 列
 
 - 改 `type`、`sources`、页面路径等关键字段前先经用户确认；普通正文修改不走这条确认
 - 改过正文就跑 `llmw wiki write touch <page>` 更新 `updated`
-- 新建 entity / concept 页：同一对象在 ≥ 2 个 source 页出现，或是某 source 页的中心
-  主题；路过提及不建页
+- 新建 entity / concept 页仅当满足其一：同一对象在 ≥ 2 个 source 页实质出现（路过提及不计），
+  或用户明确要求为该对象单独建页。不满足时内容留在 source 页，不建与 source 内容 1:1 重合的
+  同名 entity 页，也不把内部子机制拆成薄 concept 页（子机制先写入 source 页或并入已有
+  concept 页的变体节）
 - 追加已有页：source 只是路过提及已覆盖对象时，只往参考来源段追加条目；带来实质新
   性质、新变体或反证时增量修订正文，真矛盾见[章节](#矛盾处理)
 - 单页超过 lint 的 oversized-page 提示时拆子主题页并交叉链接，同时更新原入链与 index

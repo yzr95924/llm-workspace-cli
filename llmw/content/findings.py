@@ -272,6 +272,11 @@ FINDINGS = {
         "AGENTS.md 是 byte-owned 禁手改——跑 `llmw wiki upgrade --apply` 重渲染（有 drift 先经用户裁定）",
     ),
     # --- info：提示 / 审计循环，不强制 ---
+    "unreferenced-page": FindingSpec(
+        "info",
+        "未归档 entity / concept 页除 index / log 外未被任何未归档内容页引用（正文与关联字段均 0 入链）",
+        "核对补交叉引用或归档退役（归档须加 archived: true 并移出 index）",
+    ),
     "tag-not-in-taxonomy": FindingSpec(
         "info",
         "页面 tag 不在 wiki/tags.md 白名单（审计循环：用户删 bullet 后残留引用页显形）",

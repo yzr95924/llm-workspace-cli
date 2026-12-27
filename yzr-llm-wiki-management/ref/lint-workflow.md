@@ -16,11 +16,13 @@ llmw wiki lint --explain=all
    `wiki-format-version-ahead` 不升级，告知用户更新 llmw
 3. 语义巡检按定向范围深查，不默认全仓通扫：范围取用户指定的主题 / tag、
    `wiki/log.md` 近期活跃页及其直接关联页、涉及上述主题或页面的 comparison /
-   synthesis 页；小 wiki 可通查。重点查：
+   synthesis 页；小 wiki 可通查，用户要求收敛体量或合并薄页时可定向查 entity / concept 页。重点查：
    - 同一对象多处描述矛盾且未标 `contested`，按
      [章节](page-templates.md#矛盾处理)处理
    - 正文提到已有概念但缺交叉引用，或对象达到建页阈值仍无独立页，阈值见
      [章节](page-templates.md#生命周期与归档)
+   - 仅单一 source 支撑且与该 source 内容高度重合的 entity / concept 页，建议合并回
+     对应 source 页或按[章节](page-templates.md#生命周期与归档)归档
    - 近义重叠页可建议合并；`wiki/index.md` 摘要与正文脱节；`wiki/tags.md` 标签过碎
      或近义需收敛
    - 多个 source 页的热门主题还没有 comparison / synthesis；已有 comparison /
